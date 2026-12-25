@@ -1,0 +1,11 @@
+{
+  "name": "picture-book-backend",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "start": "node server.mjs",
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {"typescript": "5.8.3"}
+}

@@ -1,0 +1,36 @@
+import type {Drawing,Entry,Home,Job,Service} from '../api'
+
+export function shelfStatus(book:Entry,job?:Job):{state:string;label:string;color:string;read?:boolean}{
+  if(job)return {label:'查看进度',color:'processing',state:job.paused?'等待已发请求':job.active.length?'绘制中':'排队中'}
+  const done=book.ready===book.total
+  const warning=(state:string)=>({state,label:'查看详情',color:'warning'})
+  if(book.reviewCount)return warning(book.reviewCount+' 页待核对')
+  if(book.exportPending)return warning('离线文件待更新')
+  if(book.taskState==='running')return warning('待恢复')
+  if(book.taskState==='interrupted')return warning(done?'重画中断':'绘制中断')
+  if(done&&book.errors)return warning('重画未完成')
+  if(done)return {state:'已完成',label:'开始阅读',color:'success',read:true}
+  const state=book.taskState==='stopped'?'已停止':book.taskState==='failed'?'绘制暂停':book.ready?'待续画':'草稿'
+  return {state,label:book.ready||book.taskState?'继续配图':'查看分页',color:'default'}
+}
+
+export const models=['gpt-image-2','gpt-image-1']
+export function initialDrawing(data:Home,saved?:Drawing,remembered=0):Drawing{
+  if(saved)return saved
+  const group=data.imageProviders.find(p=>p.current)??data.imageProviders[0]
+  return {provider:group?.id||'',model:group?.model||models[0],
+    concurrency:Number.isInteger(remembered)&&remembered>0&&remembered<=data.drawLimits.max?remembered:data.drawLimits.default}
+}
+export function drawIssue(group:Service|undefined,drawing:Drawing,max:number){
+  if(!group)return '请选择服务分组。'
+  if(group.issue)return group.issue
+  if(group.needsKey)return '请到模型设置补充这组服务的 Key。'
+  if(!drawing.model.trim())return '请选择生图模型。'
+  if(!Number.isInteger(drawing.concurrency)||drawing.concurrency<1||drawing.concurrency>max)return '请填写允许的同时绘制页数。'
+}
+export function baseAddress(value:string){
+  let u:URL
+  try{u=new URL(value.trim())}catch{return ''}
+  if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)return ''
+  return u.origin+(u.pathname.replace(/\/+$/,'')||'/v1').replace(/\/images\/generations$/,'')
+}

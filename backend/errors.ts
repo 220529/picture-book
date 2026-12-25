@@ -1,0 +1,10 @@
+// 只有应用主动构造的提示可以进入 HTTP 响应或绘本的错误字段。
+export class Notice extends Error {}
+// 只有中转明确拒绝的图片请求，才能随下一次手动续画一起提交。
+export class ImageRejected extends Notice {}
+
+export function friendly(error: unknown): string {
+  if (error instanceof Notice) return error.message
+  if (error instanceof Error && error.name === 'AbortError') return '已停止或超时。'
+  return '操作中断，请检查本地文件或网络。'
+}

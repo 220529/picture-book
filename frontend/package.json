@@ -1,0 +1,21 @@
+{
+  "name": "picture-book-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "antd": "6.4.4",
+    "@ant-design/icons": "6.2.5",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.8.3",
+    "vite": "7.3.0"
+  }
+}

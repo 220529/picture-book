@@ -1,0 +1,182 @@
+import { friendly, ImageRejected, Notice } from '../errors.ts'
+import type { Connection, ImageProvider } from '../models/registry.ts'
+import type { createImageClient } from '../provider.mjs'
+import type { DrawingStore } from './store.mjs'
+
+export const drawLimits = { default: 2, max: 20, total: 40 } as const
+
+export type Page = { num: number; prompt: string; image?: string | null }
+type Download = { first: number; bytes: number }
+type ActivePage = { num: number; started: number; bytes: number; first?: number }
+type Trial = { providerId: string; model: string; started: number; bytes?: number; first?: number }
+type Job = {
+  id: string
+  task: number
+  provider: ImageProvider
+  concurrency: number
+  pages: Page[]
+  active: ActivePage[]
+  paused: boolean
+  controller: AbortController
+}
+type Preview = Connection & { prompt: string; limit?: number; reference?: string }
+type ImageClient = Pick<ReturnType<typeof createImageClient>, 'generate' | 'trial'>
+
+type PageStore = Pick<DrawingStore, 'dispatch' | 'pause' | 'write' | 'fail' | 'finish'>
+
+// 同时满足单书、分组和全局约束。相同占用时按 Map 顺序轮转。
+function selectJob(jobs: Iterable<Job>, groups: Map<string, number>) {
+  let next: Job | undefined
+  for (const job of jobs) {
+    if (job.paused || !job.pages.length || job.active.length >= job.concurrency) continue
+    if ((groups.get(job.provider.id) ?? 0) >= job.provider.limit) continue
+    if (!next || job.active.length < next.active.length) next = job
+  }
+  return next
+}
+
+export class DrawQueue {
+  private readonly jobs = new Map<string, Job>()
+  private readonly trials = new Map<string, Trial>()
+  private readonly pages: PageStore
+  private readonly images: ImageClient
+  private onIdle?: () => void
+
+  constructor(pages: PageStore, images: ImageClient) {
+    this.pages = pages
+    this.images = images
+  }
+
+  progress(id: string) {
+    const job = this.jobs.get(id)
+    if (!job) return
+    const { provider, active, paused, pages, concurrency } = job
+    return { id, task: job.task, providerId: provider.id, model: provider.model, active, paused, waiting: pages.length, concurrency }
+  }
+
+  status() {
+    return { jobs: Array.from(this.jobs.keys(), id => this.progress(id)), tests: [...this.trials.values()] }
+  }
+
+  inUse(id: string) {
+    return this.trials.has(id) || [...this.jobs.values()].some(job => job.provider.id === id)
+  }
+
+  assertIdle(id: string) {
+    if (this.jobs.has(id)) throw new Notice('这本绘本已有任务进行中，请稍后再试。')
+  }
+
+  // HTTP 停止接收请求后，仍需等已提交的页面写完再关闭书库。
+  whenIdle(close: () => void) {
+    if (this.jobs.size) this.onIdle = close
+    else close()
+  }
+
+  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[]) {
+    this.assertIdle(id)
+    if (!pages.length) throw new Notice('没有待画页面。')
+    this.jobs.set(id, {
+      id, task, provider, concurrency, pages: [...pages], active: [], paused: false, controller: new AbortController(),
+    })
+    this.pump()
+  }
+
+  stop(id: string) {
+    const job = this.jobs.get(id)
+    if (!job) return
+    job.paused = true
+    try {
+      this.pages.pause(job.task, 'stopped')
+    } finally {
+      job.controller.abort()
+      if (!job.active.length) this.finish(job)
+    }
+  }
+
+  private finish(job: Job) {
+    this.jobs.delete(job.id)
+    try {
+      this.pages.finish(job.task)
+    } catch {
+      console.error('绘制记录未能关闭，请检查书库并重启服务。')
+    }
+    if (!this.jobs.size && this.onIdle) {
+      const close = this.onIdle
+      this.onIdle = undefined
+      close()
+    }
+  }
+
+  private capacity() {
+    const groups = new Map<string, number>()
+    let total = 0
+    const add = (id: string, n: number) => {
+      total += n
+      groups.set(id, (groups.get(id) ?? 0) + n)
+    }
+    for (const id of this.trials.keys()) add(id, 1)
+    for (const job of this.jobs.values()) add(job.provider.id, job.active.length)
+    return { total, groups }
+  }
+
+  private pump() {
+    const { total, groups } = this.capacity()
+    for (let count = total; count < drawLimits.total;) {
+      const job = selectJob(this.jobs.values(), groups)
+      const page = job?.pages.shift()
+      if (!job || !page) break
+      let token: string
+      try {
+        token = this.pages.dispatch(job.task, page.num)
+      } catch {
+        // 未能提交发送记录，绝不联网，也不占用别的绘本的名额。
+        job.paused = true
+        job.pages.unshift(page)
+        if (!job.active.length) this.finish(job)
+        console.error('绘制记录写入失败，已暂停本书。请检查本地存储。')
+        continue
+      }
+      count++
+      this.jobs.delete(job.id)
+      this.jobs.set(job.id, job)
+      const id = job.provider.id
+      groups.set(id, (groups.get(id) ?? 0) + 1)
+      this.draw(job, page, token).catch(() => console.error('绘本写入失败，请检查本机数据目录。'))
+    }
+  }
+
+  private async draw(job: Job, page: Page, token: string) {
+    const { active, provider, controller, id, task } = job
+    const progress: ActivePage = { num: page.num, started: Date.now(), bytes: 0 }
+    active.push(progress)
+    try {
+      const image = await this.images.generate({ ...provider, prompt: page.prompt }, controller,
+        ({ first, bytes }: Download) => Object.assign(progress, { first, bytes }))
+      if (!this.pages.write(task, id, page.num, image, token)) job.paused = true
+    } catch (error) {
+      job.paused = true
+      this.pages.fail(task, page.num, friendly(error), error instanceof ImageRejected)
+    } finally {
+      active.splice(active.indexOf(progress), 1)
+      if (!active.length && (job.paused || !job.pages.length)) this.finish(job)
+      this.pump()
+    }
+  }
+
+  async trial(id: string, config: Preview, controller: AbortController) {
+    if (this.trials.has(id)) throw new Notice('这组服务正在测试中，请勿重复提交。')
+    const { groups, total } = this.capacity()
+    if (total >= drawLimits.total || (groups.get(id) ?? 0) >= (config.limit ?? drawLimits.max)) {
+      throw new Notice('当前并发已满，稍后再试。')
+    }
+    const progress: Trial = { providerId: id, started: Date.now(), model: config.model }
+    this.trials.set(id, progress)
+    try {
+      return await this.images.trial(config, controller,
+        ({ first, bytes }: Download) => Object.assign(progress, { bytes, first }))
+    } finally {
+      this.trials.delete(id)
+      this.pump()
+    }
+  }
+}

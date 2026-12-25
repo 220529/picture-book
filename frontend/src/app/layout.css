@@ -1,0 +1,129 @@
+body{background:#f8f8f3}
+h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+h1,h2,h3,.brand{font-weight:700;line-height:1.35;letter-spacing:.01em}
+h1{font-size:clamp(27px,2.4vw,37px)}
+h2{font-size:22px}
+h3{font-size:19px}
+small,.hint,.heading p,.address,.foot,.result{font-size:14px;color:#69776e;line-height:1.8;font-weight:400}
+a{color:inherit}
+small{margin-left:7px}
+.shell{min-height:100dvh}
+.shell .ant-layout-sider{position:sticky;top:0;height:100dvh;border-right:1px solid #e4e8df}
+.shell .ant-layout-sider-children{display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;justify-content:center;gap:10px;font-size:22px;color:#1b5747;white-space:nowrap;margin:30px 0 42px}
+.brand img,.mobile img{width:43px}
+.shell .ant-menu-inline,.shell .ant-menu-vertical{border:0}
+.shell .ant-menu-inline{padding:0 10px}
+.shell .ant-menu-item{font-weight:550;margin-bottom:9px}
+.fold{margin:auto 8px 25px}
+.shell .ant-layout-content{min-width:0;max-width:1480px;padding:clamp(26px,4vh,52px) clamp(22px,4vw,76px) 48px;margin:0 auto;width:100%}
+.mobile{display:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.top{padding-bottom:16px;margin-bottom:22px;border-bottom:1px solid #e1e5dc}
+.top .ant-badge-status-text{color:#67766b;font-size:14px}
+.loading{display:block;margin:20vh auto}
+.heading{margin-bottom:24px}
+.heading p,.hint,.address{margin-top:6px}
+.banner{background:#fff0d2;min-height:clamp(250px,23vw,335px);border-radius:24px;position:relative;display:flex;align-items:center;isolation:isolate;overflow:hidden;padding:30px 5%}
+.banner:before{content:"";position:absolute;inset:0 0 0 33%;background:url(/story-hill.svg) right bottom/cover no-repeat;z-index:-2}
+.banner:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#fff0d2 33%,#fff0d2dd 41%,#fff0d200 62%);z-index:-1}
+.banner h1{font-size:clamp(29px,3.1vw,49px);font-family:"Songti SC",serif;letter-spacing:.05em}
+.banner p{max-width:min(34vw,23em);margin:12px 0 25px;font-size:16px;color:#685a47}
+.banner .ant-btn-primary{background:#b84f2c}
+.banner .ant-btn-primary:hover{background:#a74222!important}
+.banner .ant-btn-text{color:#644835;font-size:15px}
+.section{margin:32px 0 17px}
+.grid,.services,.split,.pair,.drawing-controls{display:grid;gap:20px;align-items:start}
+.grid{grid-template-columns:repeat(auto-fill,minmax(min(282px,100%),1fr))}
+.grid .ant-empty{grid-column:1/-1}
+.book-card{overflow:hidden}
+.book-card h3 a{color:#224537}
+.book-card .ant-card-body{padding:20px}
+.book-card .ant-card-cover>*{display:flex;aspect-ratio:1.75}
+.book-card .picture img,.picture>a,.book-card .ant-image{width:100%;height:100%;object-fit:cover}
+.book-card .ant-image-img{object-fit:cover}
+.foot{margin:15px 0 -6px}
+.foot .ant-btn,.field .ant-btn-link,.group-actions .ant-btn-text{padding-inline:4px}
+.cover,.picture{background:#f4f1e6;border-radius:12px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}
+.cover{color:#8f916e;font-size:40px;aspect-ratio:1.55}
+.book-card .paper{position:relative;flex-direction:column;gap:12px;color:#2e5a4e;background:radial-gradient(circle at 75% 15%,#fff5d2 0 9%,transparent 9.3%),linear-gradient(155deg,#e6efe0 60%,#cedfc6 60.4%)}
+.paper:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,#29493217,transparent 5%,#213a3015 6%,transparent 7%)}
+.book-card .paper-1{filter:hue-rotate(-35deg)}
+.book-card .paper-2{filter:hue-rotate(58deg)}
+.paper span{font:700 clamp(19px,1.8vw,27px)/1.4 "Songti SC",serif;max-width:80%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;text-align:center;text-wrap:balance}
+.paper img{width:42px}
+.missing{flex-direction:column;gap:10px}
+.missing span:last-child{font-size:14px}
+.picture .ant-image{display:block}
+.picture .zoom{position:absolute;right:10px;bottom:10px;color:white;background:#132e26ce;border:0}
+@media(hover:hover) and (pointer:fine){
+  .picture .zoom{opacity:0;pointer-events:none}
+  .picture:hover .zoom,.zoom:focus-visible{opacity:1;pointer-events:auto}
+}
+.split{grid-template-columns:minmax(0,1.38fr) minmax(340px,1fr)}
+.pair{grid-template-columns:1fr 1fr;gap:14px}
+.field,.model{min-width:0}
+.field{margin-bottom:18px}
+.field>.row{min-height:26px;margin-bottom:6px}
+.field .ant-select,.field .ant-input-number{width:100%}
+.field .ant-select+.ant-input{margin-top:8px}
+.field .hint{font-size:13px;line-height:1.5}
+.manuscript textarea,.story-text,.excerpt p{font:18px/1.85 "Songti SC",serif;white-space:pre-wrap}
+.manuscript .ant-card-body>.ant-space{margin:12px 0}
+.manuscript .ant-alert{margin-top:14px}
+.art-options{margin:-6px 0 20px}
+.art-options summary{color:#246250;font-weight:550}
+.art-options textarea{margin-top:10px}
+.art-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;margin-top:16px}
+.art-pair .art-options{grid-column:1/-1}
+.actions,.services+.hint{margin-top:18px}
+.options .drawing-controls{display:block}
+.split>.ant-card,.grid>.ant-card,.services>.ant-card{min-width:0}
+.actions{justify-content:end;width:100%}
+#preview,.page-card{margin-top:20px}
+.excerpt+.excerpt{border-top:1px solid #e5e9e1;margin-top:18px;padding-top:18px}
+.excerpt strong{font-size:14px;color:#547263}
+.drawing-controls{grid-template-columns:1fr 1fr minmax(135px,.6fr)}
+.book-tools .ant-alert{margin-bottom:16px}
+.page-card .ant-card-body{display:grid;grid-template-columns:34% minmax(0,1fr);align-items:start;gap:26px}
+.story-text{margin-top:10px}
+details{margin-top:10px;font-size:14px;color:#617269}
+summary{cursor:pointer}
+details p{white-space:pre-line;margin-top:10px}
+.services{grid-template-columns:repeat(auto-fit,minmax(min(390px,100%),1fr))}
+.service.current{border-color:#94bba4}
+.service .address{margin:10px 0}
+.group-actions,.trial{padding-top:17px;margin-top:20px;border-top:1px solid #e8eae3}
+.service .ant-alert,.trial .picture,.trial p,.trial .ant-alert,.editor-fields{margin-top:14px}
+.error{color:#b84b35}
+.ant-modal-body{max-height:68dvh;overflow:auto;padding:0 5px 0 0}
+@media(max-width:1020px){
+  .split{grid-template-columns:1fr}
+  .banner:before{left:20%;background-position:65% bottom}
+  .banner p{max-width:16em}
+}
+@media(max-width:790px){
+  .shell>.ant-layout-sider,.top{display:none}
+  .shell .ant-layout-content{padding:0 4vw 44px}
+  .mobile{display:flex;justify-content:space-between;align-items:center;padding:13px 0 20px}
+  .mobile img{width:36px}
+  .mobile .ant-menu{background:transparent;border:0;font-size:14px}
+  .mobile .ant-menu .ant-menu-item{padding:0 10px;margin:0}
+  .mobile .ant-menu .ant-menu-item-icon{display:none}
+  .mobile .ant-menu .ant-menu-title-content{margin:0}
+  .page-card .ant-card-body,.drawing-controls{grid-template-columns:1fr;gap:6px}
+  .page-card .ant-card-body{gap:14px}
+  .ant-card .ant-card-body{padding:18px}
+}
+@media(max-width:570px){
+  .banner{align-items:start;padding:20px;min-height:356px}
+  .banner:before{inset:39% 0 0;background-position:65% bottom}
+  .banner:after{background:linear-gradient(180deg,#fff0d2 38%,#fff0d200 60%)}
+  .banner p{max-width:none;font-size:14px;margin:8px 0 12px}
+  .banner .ant-btn-text{padding-inline:5px;font-size:14px}
+  .mobile .ant-menu .ant-menu-item{padding-inline:5px;font-size:13px}
+  .pair{grid-template-columns:1fr;gap:0}
+  .group-actions{gap:5px}
+  .heading h1{font-size:26px}
+  .ant-modal .ant-modal-container{padding:18px}
+}

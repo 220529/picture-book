@@ -1,29 +1,10 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小小绘本馆</title>
-<link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.mjs"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8f2">
+  <title>小小绘本馆</title>
 </head>
-<body>
-<aside>
-  <a href="#shelf" class="brand" title="小小绘本馆">
-    <svg viewBox="0 0 48 48" width="43" height="43" aria-hidden="true">
-      <path d="M9 21Q4 -3 19 9C22 8 26 8 29 9Q44 -3 39 21L34 35H14Z" fill="#d97445"/>
-      <path d="M10 18Q20 18 24 26Q28 18 38 18L33 32H15Z" fill="#fff7e4"/>
-      <g fill="#243e37"><circle cx="17" cy="19" r="1.9"/><circle cx="31" cy="19" r="1.9"/><ellipse cx="24" cy="24" rx="2.5" ry="1.8"/></g>
-      <path d="M3 24Q13 24 24 30Q35 24 45 24V40Q35 40 24 46Q13 40 3 40Z" fill="#336253"/>
-      <path d="M24 31V45M8 30L16 32M8 34L16 36" stroke="#fff7e4" stroke-width="1.6"/>
-    </svg><span>小小绘本馆</span>
-  </a>
-  <nav id="nav"></nav>
-  <div class="bottom"><button id="fold" title="收起侧栏"></button></div>
-</aside>
-<main>
-  <div class="bar"><strong id="location"></strong><span id="local">本机书库</span></div>
-  <div id="view"></div>
-</main>
-<div id="notice" role="status" hidden></div>
-</body></html>
+<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+</html>

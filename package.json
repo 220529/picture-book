@@ -3,5 +3,14 @@
   "private":true,
   "type":"module",
   "engines":{"node":">=24"},
-  "scripts":{"start":"node backend/server.mjs","test":"node --test test/*.test.mjs"}
+  "packageManager":"pnpm@10.28.1",
+  "scripts":{
+    "start":"npm run build && node backend/server.mjs",
+    "dev:frontend":"npm --prefix frontend run dev",
+    "dev:backend":"node backend/server.mjs",
+    "check:backend":"npm --prefix backend run check",
+    "build":"npm --prefix frontend run build",
+    "check:text":"node scripts/check-text.mjs",
+    "test":"node --test test/*.test.mjs"
+  }
 }

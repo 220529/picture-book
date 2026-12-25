@@ -1,45 +1,8 @@
-import { request } from 'node:https'
-import { lookup } from 'node:dns/promises'
-import { isIP, BlockList } from 'node:net'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { ImageRejected, Notice } from './errors.ts'
+import { apiRoot, settings, upstream, validID } from './models/connection.mjs'
 
-export class Notice extends Error {}
-const validID = id => typeof id === 'string' && /^[\w./:+@-]{1,128}$/.test(id)
-export function settings(input) {
-  const { base, key, model } = input ?? {}
-  const u = typeof base === 'string' && URL.parse(base.trim())
-  if (!u || u.protocol !== 'https:' || !u.hostname.includes('.') ||
-      u.username || u.password || u.search || u.hash || isIP(u.hostname) ||
-      !/^[/a-zA-Z0-9_.~-]*$/.test(u.pathname)) {
-    throw new Notice('请填写 HTTPS 中转地址，可包含 /v1。请勿在地址中填写密钥。')
-  }
-  if (typeof key !== 'string' || !/^[!-~]{1,2048}$/.test(key)) throw new Notice('请填写有效的 API Key。')
-  if (!validID(model)) throw new Notice('请填写模型 ID。')
-  const prefix = u.pathname.replace(/\/+$/, '')
-  if (/\/(models|images\/generations|images\/edits)$/.test(prefix)) throw new Notice('请填写基础地址，去掉末尾的具体接口名。')
-  return { base: u.origin + (prefix || '/v1'), key, model }
-}
-
-const blocked = new BlockList()
-for (const [subnet, bits] of [
-  ['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],
-  ['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['224.0.0.0',3]
-]) blocked.addSubnet(subnet, bits)
-
-async function upstream(url, key, payload, signal) {
-  // 只连接刚校验过的地址。https.request 不跟随跳转，保留原域名用于证书校验。
-  const { address } = await lookup(url.hostname, { family: 4 })
-  if (blocked.check(address)) throw new Notice('请使用公网中转域名。')
-  return new Promise((resolve, reject) => {
-    const req = request(url, {
-      method: payload ? 'POST' : 'GET', family: 4, agent: false, signal,
-      lookup: (_host, _opts, cb) => cb(null, address, 4),
-      headers: { 'Authorization': 'Bearer ' + key, Accept: 'application/json',
-        ...(payload && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) }
-    }, resolve)
-    req.on('error', reject)
-    req.end(payload)
-  })
-}
+export { Notice, settings }
 
 const seconds = start => +((performance.now() - start) / 1000).toFixed(2)
 const reason = new Map([
@@ -54,6 +17,14 @@ export function parseResult(doc, generate) {
       .filter(id => validID(id) && /image|flux|dall[-_]?e|imagen|seedream|(?:^|[-/])wanx/i.test(id))
     return { models: [...new Set(models)].slice(0, 300) }
   }
+  const { data, format } = decodeImage(doc)
+  return { src: 'data:image/' + format + ';base64,' + data.toString('base64'),
+    quality: ['low','medium','high','auto'].includes(doc.quality) ? doc.quality : '',
+    responseModel: validID(doc.model) ? doc.model : '' }
+}
+
+// 正式绘图直接向书库交付二进制。试画返回浏览器所需的 data URL。
+function decodeImage(doc) {
   const row = doc?.data?.[0]
   const data = row?.b64_json ?? row?.url?.match?.(/^data:image\/(?:png|jpeg|webp);base64,(.*)$/)?.[1]
   if (!data || typeof data !== 'string') throw new Notice('中转未返回内嵌图片，请检查是否支持 b64_json。')
@@ -62,23 +33,41 @@ export function parseResult(doc, generate) {
     : image[0] === 255 && image[1] === 216 ? 'jpeg'
     : image.toString('ascii',0,4) === 'RIFF' && image.toString('ascii',8,12) === 'WEBP' ? 'webp' : null
   if (!mime) throw new Notice('图片格式无法识别。')
-  return { src: 'data:image/' + mime + ';base64,' + image.toString('base64'),
-    quality: ['low','medium','high','auto'].includes(doc.quality) ? doc.quality : '',
-    responseModel: validID(doc.model) ? doc.model : '' }
+  return { data: image, format: mime }
 }
 
-export async function relay(input, generate, send, controller, connect=upstream) {
+async function editBody(fields,reference){
+  const match=typeof reference==='string'&&/^data:image\/(png|jpeg|webp);base64,/.exec(reference)
+  if(!match)throw new Notice('请选择 PNG、JPEG 或 WebP 参考图。')
+  const data=Buffer.from(reference.slice(match[0].length),'base64')
+  if(!data.length||data.length>4*1024*1024)throw new Notice('请选择 4 MB 以内的参考图。')
+  const form=new FormData()
+  for(const [name,value] of Object.entries(fields))form.append(name,String(value))
+  form.append('image',new Blob([data],{type:'image/'+match[1]}),'reference.'+match[1])
+  const response=new Response(form)
+  return {payload:Buffer.from(await response.arrayBuffer()),contentType:response.headers.get('content-type')}
+}
+
+async function requestImage(input, generate, download, controller, connect, parse) {
   const { base, key, model } = settings(input)
-  const url = new URL(base + (generate ? '/images/generations' : '/models'))
-  const payload = generate ? JSON.stringify({ model, prompt: input.prompt, size:'1024x640', quality:'low', n:1, response_format:'b64_json',
-    ...(model==='gpt-image-2' && {output_format:'jpeg',output_compression:88}) }) : undefined
+  const url = new URL(apiRoot(base) + (!generate ? '/models' : input.reference ? '/images/edits' : '/images/generations'))
+  let payload,contentType='application/json'
+  if(generate){
+    const fields={model,prompt:input.prompt,size:model==='gpt-image-1'?'1536x1024':'1024x640',quality:'low',n:1,
+      ...(!model.startsWith('gpt-image-')&&{response_format:'b64_json'}),
+      ...(model==='gpt-image-2'&&{output_format:'jpeg',output_compression:88})}
+    if(input.reference)({payload,contentType}=await editBody(fields,input.reference))
+    else payload=JSON.stringify(fields)
+  }
   const start = performance.now()
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(generate ? 900000 : 25000)])
-  const res = await connect(url, key, payload, signal)
+  const res = await connect(url, key, payload, signal, contentType)
   const first = seconds(start)
   if (res.statusCode !== 200) {
     res.destroy()
-    throw new Notice('HTTP ' + res.statusCode + ' · ' + (reason.get(res.statusCode) ?? '中转未接受请求'))
+    const message = 'HTTP ' + res.statusCode + ' · '
+    if (reason.has(res.statusCode)) throw new ImageRejected(message + reason.get(res.statusCode))
+    throw new Notice(message + '中转未返回有效结果')
   }
   const parts = []
   let bytes = 0, last = -1000
@@ -87,13 +76,38 @@ export async function relay(input, generate, send, controller, connect=upstream)
     if (bytes > (generate ? 48000000 : 4000000)) throw new Notice('响应过大，已停止下载。')
     parts.push(part)
     if (generate && performance.now() - last > 800) {
-      send({ event:'download', first, bytes })
+      download({first, bytes})
       last = performance.now()
     }
   }
-  let obj
-  try { obj = JSON.parse(Buffer.concat(parts).toString('utf8')) }
-  catch { throw new Notice('响应不是完整的 JSON。') }
-  const result = parseResult(obj, generate)
-  send({ event:'done', ...result, first, bytes, total:seconds(start) })
+  const doc = await parse(parts)
+  return {doc, first, bytes, total:seconds(start)}
+}
+
+export function createImageClient(connect = upstream) {
+  // 下载并行。成批返回时，每轮事件循环只开始解析一份响应，给进度和停止请求留出时间。
+  let turn = Promise.resolve()
+  async function parse(parts) {
+    const current = turn
+    turn = current.then(() => nextTurn())
+    await current
+    const body = parts.length === 1 ? parts[0] : Buffer.concat(parts)
+    try { return JSON.parse(body.toString('utf8')) }
+    catch { throw new Notice('响应不是完整的 JSON。') }
+  }
+
+  return {
+    async generate(input, controller, download) {
+      const {doc} = await requestImage(input, true, download, controller, connect, parse)
+      return decodeImage(doc)
+    },
+    async trial(input, controller, download) {
+      const {doc, ...transfer} = await requestImage(input, true, download, controller, connect, parse)
+      return {event:'done', ...parseResult(doc, true), ...transfer}
+    },
+    async models(input, controller) {
+      const {doc, ...transfer} = await requestImage(input, false, null, controller, connect, parse)
+      return {event:'done', ...parseResult(doc, false), ...transfer}
+    },
+  }
 }

@@ -1,0 +1,38 @@
+{
+  "textDefault": "main",
+  "imageDefault": "backup",
+  "credentials": {
+    "main": {
+      "base": "https://example.invalid/v1",
+      "key": ""
+    }
+  },
+  "textProviders": [
+    {
+      "id": "main",
+      "name": "故事助手",
+      "credential": "main",
+      "model": "gpt-6-luna",
+      "protocol": "responses",
+      "reasoningEffort": "max",
+      "serviceTier": "fast"
+    }
+  ],
+  "imageProviders": [
+    {
+      "id": "main",
+      "name": "主画室",
+      "credential": "main",
+      "model": "gpt-image-2",
+      "limit": 20
+    },
+    {
+      "id": "backup",
+      "name": "备用画室",
+      "base": "https://backup.invalid/v1",
+      "key": "",
+      "model": "gpt-image-2",
+      "limit": 8
+    }
+  ]
+}
