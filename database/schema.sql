@@ -1,0 +1,15 @@
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS providers (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, base TEXT NOT NULL, model TEXT NOT NULL,
+  current INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS books (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, style TEXT NOT NULL,
+  cast TEXT NOT NULL, created TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pages (
+  book TEXT NOT NULL REFERENCES books(id), num INTEGER NOT NULL,
+  text TEXT NOT NULL, prompt TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
+  PRIMARY KEY (book,num)
+);
+PRAGMA user_version = 1;

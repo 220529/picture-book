@@ -1,0 +1,7 @@
+{
+  "name":"family-picture-book",
+  "private":true,
+  "type":"module",
+  "engines":{"node":">=24"},
+  "scripts":{"start":"node backend/server.mjs","test":"node --test test/*.test.mjs"}
+}
