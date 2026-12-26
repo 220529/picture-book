@@ -29,6 +29,7 @@ export class Manuscripts {
     this.models=models
     this.waiting=[]
     this.running=new Map()
+    this.retrying=new Map()
     this.db.exec(`UPDATE manuscripts SET state='failed', error=CASE WHEN state='queued'
       THEN '上次排队中断，尚未发送。' ELSE '本机服务中断，请先核对文本用量。未自动重试。' END
       WHERE state IN ('queued','running')`)
@@ -38,6 +39,7 @@ export class Manuscripts {
       json_extract(input,'$.choice.provider') AS provider, json_extract(input,'$.choice.model') AS model,
       (SELECT COUNT(*) FROM manuscript_trials WHERE manuscript=manuscripts.id AND adopted=1) AS adopted
       FROM manuscripts WHERE ${active} ORDER BY created DESC,rowid DESC`).all()
+      .map(row=>({...row,retrying:this.retrying.get(row.id)}))
   }
   open({id}){
     const row=this.db.prepare(`SELECT ${summary},input,plan,reference,error FROM manuscripts WHERE id=? AND ${active}`).get(id)
@@ -87,7 +89,7 @@ export class Manuscripts {
       Object.assign(input,{outline:previous.book.outline,edits:previous.edits})
       prepareBook(input)
     }
-    // 仅失败书稿的本次确认可以提高上限，不写入默认配置或下一次分镜。
+    // 仅失败书稿可单独指定一次上限，不写入默认配置或下一次分镜。
     if(request.retryLimit!==undefined&&old?.state!=='failed')throw stale()
     const job=this.models.prepareManuscript(input,rewrite,request.retryLimit)
     data.target={textProvider:job.provider,textModel:job.model,effort:job.effort}
@@ -99,7 +101,7 @@ export class Manuscripts {
       input=excluded.input,reference=excluded.reference,error=NULL,started=NULL`)
       .run(id,revision+1,title,Date.now(),JSON.stringify(data),reference??null)
     this.waiting.push({id,provider:job.provider,work:async()=>{
-      const result=await job.run()
+      const result=await job.run(tokens=>this.retrying.set(id,tokens))
       const plan=rewrite?{...previous,input:text,from,edits:result.edits}:{input:text,size:choice.size,from,book:result}
       this.db.prepare("UPDATE manuscripts SET state='ready',title=?,plan=?,pages=? WHERE id=?")
         .run(text.title.trim()||plan.book.title,JSON.stringify(plan),plan.book.pages.length,id)
@@ -128,6 +130,7 @@ export class Manuscripts {
     }catch(e){
       this.db.prepare("UPDATE manuscripts SET state='failed',error=? WHERE id=?").run(friendly(e),id)
     }finally{
+      this.retrying.delete(id)
       const n=this.running.get(provider)-1
       if(n)this.running.set(provider,n)
       else this.running.delete(provider)

@@ -11,6 +11,7 @@ export const inProgress=(t:ManuscriptTask)=>t.state==='queued'||t.state==='runni
 export function taskLabel(t:ManuscriptTask){
   if(t.state==='queued')return '等待写提示词'
   if(t.state==='failed')return '需处理'
+  if(t.retrying)return '达到长度限制 · 正以 '+t.retrying+' Token 重试一次'
   if(t.state==='ready')return t.pages+' 页分镜待确认'
   return '正在写提示词 · '+Math.max(0,Math.floor((Date.now()-(t.started??t.created))/1000))+' 秒'
 }

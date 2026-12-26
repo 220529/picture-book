@@ -1,4 +1,9 @@
-// 书稿默认值与失败后可手选的一次性上限。其他文本请求独立设置。
-export const planLimit=8192
-export const rewriteLimit=12288
-export const retryLimits=[16384,32768]
+// 只用于分镜和整书改写。指定固定上限时不再自动加量。
+export const retryLimits=[8192,16384,32768,65536]
+export const minPlanTokens=1024
+export const maxPlanTokens=65536
+
+export function planBudget(effort?:string,fixed?:number){
+  const initial=fixed||(effort==='xhigh'?32768:16384)
+  return {initial,retry:fixed?undefined:Math.min(initial*2,maxPlanTokens)}
+}

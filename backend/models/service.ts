@@ -1,8 +1,8 @@
-import { planLimit, rewriteLimit, retryLimits } from '../../shared/planLimits.ts'
+import { planBudget, retryLimits } from '../../shared/planLimits.ts'
 import { textOptions } from '../auth.mjs'
 import { serviceModel } from './connection.mjs'
 import { imageOptions } from '../provider.mjs'
-import { Notice } from '../errors.ts'
+import { friendly, Notice, TextLengthLimit } from '../errors.ts'
 import { testPrompt, writingGuide } from '../story.mjs'
 import { chatPrompt, parseReply } from '../chat/replies.ts'
 import type { ChatHistory } from '../chat/history.mjs'
@@ -85,14 +85,33 @@ export class ModelService {
     return group
   }
 
+  // 同一份分镜只在明确截断时重发一次。丢弃截断的 JSON，沿用原服务和同一队列名额。
+  private bookCompletion(group:TextProvider,override?:number,onRetry?:(limit:number)=>void){
+    const {initial,retry}=planBudget(group.reasoningEffort,override??group.planTokens)
+    return async (prompt:string)=>{
+      try{
+        return await this.text.complete(group,prompt,initial,bookPromptTimeout)
+      }catch(error){
+        if(!(error instanceof TextLengthLimit)||!retry)throw error
+        onRetry?.(retry)
+        try{
+          return await this.text.complete(group,prompt,retry,bookPromptTimeout)
+        }catch(second){
+          throw new Notice('首次请求达到长度限制，已用 '+retry+' Token 上限重试一次。'+friendly(second))
+        }
+      }
+    }
+  }
+
   // 长分镜由书稿队列调度。配置仅驻留内存，对话等交互请求仍有独立的名额。
   prepareManuscript(input: TextInput, rewrite: boolean, retryLimit?: number) {
     const group=this.selectedText(input)
     if(retryLimit!==undefined&&!retryLimits.includes(retryLimit))throw new Notice('请选择可用的文本输出上限。')
-    const limit=retryLimit??(rewrite?rewriteLimit:planLimit)
-    const complete=(prompt:string)=>this.text.complete(group,prompt,limit,bookPromptTimeout)
     return {provider:group.id,model:group.model,effort:group.reasoningEffort??'',
-      run:()=>rewrite?rewriteBook(input,complete):suggestPlan(input,complete)}
+      run:(onRetry?:(limit:number)=>void)=>{
+        const complete=this.bookCompletion(group,retryLimit,onRetry)
+        return rewrite?rewriteBook(input,complete):suggestPlan(input,complete)
+      }}
   }
 
   private async withText<T>(input: TextInput, run: (group: TextProvider) => Promise<T>) {
@@ -112,19 +131,19 @@ export class ModelService {
 
   plan(input: TextInput) {
     return this.withText(input, group =>
-      suggestPlan(input, (prompt: string) => this.text.complete(group, prompt, planLimit, bookPromptTimeout)))
+      suggestPlan(input, this.bookCompletion(group)))
   }
 
   rewrite(input: TextInput & {all?:boolean}) {
     if(input.all===true)return this.withText(input, group =>
-      rewriteBook(input,(prompt:string)=>this.text.complete(group,prompt,rewriteLimit,bookPromptTimeout)))
+      rewriteBook(input,this.bookCompletion(group)))
     return this.withText(input, group =>
       rewritePage(input, (prompt: string) => this.text.complete(group,prompt,2400)))
   }
 
   restyle(input: TextInput, book: {pages:unknown[];cast:string}, style:string) {
     return this.withText(input, group =>
-      rewriteScenes(book,(prompt:string)=>this.text.complete(group,prompt,rewriteLimit,bookPromptTimeout),style))
+      rewriteScenes(book,this.bookCompletion(group),style))
   }
 
   write(input: TextInput) {

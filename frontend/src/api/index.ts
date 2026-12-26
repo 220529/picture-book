@@ -1,4 +1,4 @@
-export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; issue?:string; needsKey:boolean}
+export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; planTokens?:number; issue?:string; needsKey:boolean}
 export type Drawing={provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
 export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
 export type Manuscript=Art & {title:string; story:string; style:number; cast?:string}
@@ -27,7 +27,7 @@ export type Entry=Edition & {
 export type Transfer={started:number; bytes?:number}
 export type Job={id:string;total:number;done:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number}
 export type Progress={jobs:Job[]; tests:(Transfer&{providerId:string;model:string})[]}
-export type ManuscriptTask={id:string;revision:number;provider?:string;model?:string;adopted?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
+export type ManuscriptTask={id:string;revision:number;provider?:string;model?:string;adopted?:number;retrying?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
 export type Home=Progress & {
   manuscripts:ManuscriptTask[]
   shelf:Entry[]; trash:Removed[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]

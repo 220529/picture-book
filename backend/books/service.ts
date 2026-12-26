@@ -78,10 +78,11 @@ export class BookService {
     if(this.styling.has(id))throw new Notice('这本书正在生成新画风，请稍候。')
     this.styling.add(id)
     try{
-      const {edits}=await models.restyle(input,source,next)
+      const drawing=this.library.drawing(id)
+      const {edits}=await models.restyle(input,{...source,size:drawing?.size},next)
       const pages=source.pages.map((page:Page,i:number)=>({...page,prompt:edits[i].prompt}))
       // 新版独立配图，不传递原画风的参考图或旧版绘制记录。
-      const result=this.library.create({...source,style:next,pages},this.library.drawing(id),false,undefined,this.library.storyId(id))
+      const result=this.library.create({...source,style:next,pages},drawing,false,undefined,this.library.storyId(id))
       return {id:result.id}
     }finally{this.styling.delete(id)}
   }

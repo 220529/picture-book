@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fixture,config,picture,reply,pixel} from './fixture.mjs'
 import {artPreferences,rememberArt,pinnedArt,setPin,newSize,rememberSize} from '../frontend/src/shared/artPreferences.ts'
-import {rewritePage,rewriteBook} from '../backend/planning.mjs'
+import {prepareBook,rewritePage,rewriteBook,suggestPlan} from '../backend/planning.mjs'
 import {testPrompt,styles} from '../backend/story.mjs'
 
 test('画风与版式可分别固定，导入新故事沿用偏好，恢复已有书稿不重设',async t=>{
@@ -85,6 +85,45 @@ test('试画采用本书风格、画幅、角色和构图，单页重写只取�
     assert.match(data.pages[0].composition,/右侧留出/)
     return JSON.stringify({pages:[{num:1,prompt:'新稿'}]})
   })
+})
+
+test('分镜只展开本页角色和画面要求，确认稿和正式生图一致，手改保持原样',async t=>{
+  const images=[]
+  const cast={小鸭:'灰羽毛、橙色脚掌',小鹅:'白羽毛、绿色围巾'}
+  const f=await fixture(t,async(url,key,raw)=>{
+    const request=JSON.parse(raw)
+    if(url.pathname.endsWith('responses')){
+      assert.match(request.input,/roles.*scene/)
+      return reply({output_text:JSON.stringify({cast,pages:[
+        {end:1,roles:['小鸭'],scene:'近景，小鸭在水面拍翅膀，上方天空留白。'},
+        {end:2,roles:['小鹅'],scene:'小鹅歪头，看着脚边的水花。'},
+        {end:3,roles:[],scene:'雨后的池面泛起一圈涟漪。'}]})})
+    }
+    images.push(request.prompt)
+    return reply(picture)
+  })
+  const {id:provider}=await f.api('configure',config)
+  const {id:textProvider}=await f.api('configure',{...config,kind:'text',model:'writer'})
+  const input={story:'小鸭拍翅膀。小鹅歪头。水面泛起涟漪。',textProvider,layout:'float',style:1,prefix:'初夏清晨',size:'1152x2048'}
+  const preview=await f.api('plan-ai',input)
+  const [first,second,third]=preview.pages
+  for(const part of ['灰羽毛','拍翅膀','自然留白','温柔水彩','初夏清晨','9∶16'])assert(first.prompt.includes(part))
+  assert(!first.prompt.includes('绿色围巾'))
+  assert(!second.prompt.includes('灰羽毛'))
+  assert.match(second.prompt,/绿色围巾/)
+  assert.doesNotMatch(third.prompt,/出场角色|小鸭|小鹅/)
+  const approved={...input,outline:preview.outline}
+  assert.deepEqual(prepareBook(approved).pages,preview.pages)
+  const edits=[{num:2,text:second.text,prompt:'手改，小鹅张开翅膀。'}]
+  const {id}=await f.api('create',{...approved,provider,edits,count:3,draw:true,concurrency:1,automatic:false})
+  const book=await f.complete(id)
+  assert.deepEqual(images,[first.prompt,edits[0].prompt,third.prompt])
+  assert.deepEqual(book.pages.map(p=>p.prompt),images)
+  const revised=await rewriteBook(approved,async()=>JSON.stringify({cast,pages:[
+    {num:1,roles:['小鸭'],scene:'小鸭向左划水。'},{num:2,roles:['小鹅'],scene:'小鹅歪头。'},{num:3,roles:[],scene:'雨后水面。'}]}))
+  assert.match(revised.edits[0].prompt,/灰羽毛.*\n画面：小鸭向左划水/)
+  assert.doesNotMatch(revised.edits[0].prompt,/绿色围巾/)
+  await assert.rejects(suggestPlan(input,async()=>JSON.stringify({cast,pages:[{end:3,roles:['陌生角色'],scene:'歪头。'}]})),/角色表/)
 })
 
 async function sampleBook(t,count){

@@ -18,6 +18,7 @@ export type ProviderInput = {
   protocol?: string
   reasoningEffort?: string
   serviceTier?: string
+  planTokens?: number | null
 }
 type StoredProvider = ProviderInput & { id: string; credential?: string }
 type ProviderSummary = Omit<ProviderInput, 'key'> & {
@@ -37,6 +38,7 @@ export type TextProvider = Connection & {
   protocol: string
   reasoningEffort?: string
   serviceTier?: string
+  planTokens?: number
 }
 
 // 按需读取配置。页面只拿到 describeProvider 提供的字段。
@@ -123,6 +125,7 @@ export class ProviderRegistry {
       const options = textOptions({ ...previous, ...input })
       if (options.reasoningEffort) row.reasoningEffort = options.reasoningEffort
       if (options.serviceTier) row.serviceTier = options.serviceTier
+      if (options.planTokens) row.planTokens = options.planTokens
     } else {
       row.protocol = imageProtocol(input.protocol ?? previous?.protocol)
       row.limit = groupLimit(input.limit ?? previous?.limit)

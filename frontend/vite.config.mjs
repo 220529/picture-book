@@ -28,6 +28,7 @@ export default defineConfig({
       },
       output:{manualChunks(id){
         if(id.includes('/node_modules/')&&/\/(react|react-dom|scheduler)\//.test(id))return 'react'
+        if(/\/node_modules\/(@rc-component|rc-[\w-]+|@ant-design)\//.test(id))return 'controls'
       }}
     }
   }

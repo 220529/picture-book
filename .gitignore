@@ -1,5 +1,10 @@
 # 本机书库、配置和备份
 /data/
+# 访达在原目录压缩或重复解压书库时生成的副本
+/data.zip
+/data *.zip
+/data-*.zip
+/data [0-9]*/
 auth.json
 auth.json.*
 books.sqlite

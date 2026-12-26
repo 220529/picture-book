@@ -6,6 +6,7 @@ import {Effort,Field,ModelName,ModelSelect} from '../../shared/Controls'
 import type {Catalog} from '../../shared/catalog'
 import {baseAddress} from '../../shared/options'
 import {TrialPanel} from './Trial'
+import {maxPlanTokens,minPlanTokens} from '../../../../shared/planLimits'
 
 type Props={data:Home;refresh:()=>void}
 function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';service?:Service;close:()=>void}){
@@ -21,6 +22,7 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
   const [discover,setDiscover]=useState(service?.discover??true)
   const [levels,setLevels]=useState<Catalog['levels']>()
   const [effort,setEffort]=useState(service?.reasoningEffort||'')
+  const [planTokens,setPlanTokens]=useState<number|null>(service?.planTokens??null)
   const [tier,setTier]=useState(service?.serviceTier||'')
   const [candidates,setCandidates]=useState<string[]>([])
   const [fetching,setFetching]=useState(false)
@@ -50,7 +52,7 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
   }
   async function save(){
     try{
-      const input=text?{...source(),kind,model:textModel.trim(),protocol,reasoningEffort:effort,serviceTier:tier}:
+      const input=text?{...source(),kind,model:textModel.trim(),protocol,reasoningEffort:effort,serviceTier:tier,planTokens}:
         {...source(),kind,model:model.trim(),limit,discover,protocol}
       if(!input.model)throw Error('请填写模型。')
       setSaving(true)
@@ -91,6 +93,13 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
           {protocol!=='deepseek'&&<Field label="处理速度"><Select aria-label="处理速度" value={tier} onChange={v=>{setTier(v);setDirty(true)}}
             options={[{label:'服务默认',value:''},{label:'Fast 快速模式',value:'fast'},{label:'Priority 优先',value:'priority'}]}/></Field>}
         </div>
+        <details>
+          <summary>高级设置 · 分镜输出上限{planTokens?' '+planTokens+' Token':'自动'}</summary>
+          <Field label="分镜和全书重写" hint="留空时默认 16384，xhigh 为 32768。仅遇到长度限制时翻倍重试一次。填入固定值后不自动重试，不影响聊天。">
+            <InputNumber aria-label="分镜输出上限" min={minPlanTokens} max={maxPlanTokens} precision={0}
+              placeholder="自动" suffix="Token" value={planTokens} onChange={n=>{setDirty(true);setPlanTokens(n)}}/>
+          </Field>
+        </details>
       </>}
       {image&&<>
       <Field label="图片接口" hint={protocol==='gemini'?'原生地址填写 https://generativelanguage.googleapis.com/v1beta':undefined}>
@@ -159,7 +168,8 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
     <p className="address">{p.base}</p>
     <Space wrap><Tag>{p.model}</Tag>
       {text?<><Tag>{p.protocol==='chat'?'Chat Completions':p.protocol==='deepseek'?'DeepSeek':'Responses'}</Tag>
-        {p.reasoningEffort&&<Tag>{p.reasoningEffort}</Tag>}{p.serviceTier&&<Tag>{p.serviceTier}</Tag>}</>:
+        {p.reasoningEffort&&<Tag>{p.reasoningEffort}</Tag>}{p.serviceTier&&<Tag>{p.serviceTier}</Tag>}
+        {p.planTokens&&<Tag>分镜上限 {p.planTokens} Token</Tag>}</>:
         <><Tag>{p.protocol==='gemini'?'Gemini':'Images'}</Tag><Tag>最多并发 {p.limit} 张</Tag>{!!used&&<Tag color="processing">{used} 本绘制中</Tag>}</>}
       {p.needsKey&&<Tag color="warning">待填 Key</Tag>}</Space>
     {p.issue&&<Alert type="warning" title={p.issue}/>}

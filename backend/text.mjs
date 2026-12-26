@@ -1,5 +1,5 @@
 import {catalog} from './models/catalog.mjs'
-import {Notice} from './errors.ts'
+import {Notice,TextLengthLimit} from './errors.ts'
 import {apiRoot,validID,serviceAddress,serviceKey,serviceModel,upstream} from './models/connection.mjs'
 
 export function createTextClient(connect = upstream) {
@@ -70,7 +70,7 @@ function checkCompletion(result,maxTokens){
   }
   const detail=counts.join('，')+'。'
   if(reason==='max_output_tokens'||finish==='length'){
-    throw new Notice('文本服务达到长度限制，未能写完。'+detail+'可降低推理深度，或在服务允许时提高输出上限。')
+    throw new TextLengthLimit('文本服务达到长度限制，未能写完。'+detail+'可降低推理深度，或在服务允许时提高输出上限。')
   }
   throw new Notice('文本服务标记回复未完成，未提供可识别的停止原因。'+detail+'请先核对服务记录和用量。')
 }

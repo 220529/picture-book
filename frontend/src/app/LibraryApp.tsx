@@ -1,12 +1,12 @@
-import {lazy,Suspense,useEffect,useState} from 'react'
+import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react'
 import {Alert,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {Tasks,inProgress} from '../features/Tasks'
+import {BookDetail} from '../features/BookDetail'
 import {discover} from '../shared/catalog'
 import {api,reason,type Home} from '../api'
 const Shelf=lazy(()=>import('../features/Shelf').then(m=>({default:m.Shelf})))
 const CreateBook=lazy(()=>import('../features/CreateBook').then(m=>({default:m.CreateBook})))
-const BookDetail=lazy(()=>import('../features/BookDetail').then(m=>({default:m.BookDetail})))
 const Services=lazy(()=>import('../features/settings/Services').then(m=>({default:m.Services})))
 
 const TextAI=lazy(()=>import('../features/TextAI').then(m=>({default:m.TextAI})))
@@ -18,6 +18,18 @@ const menu=[
   {key:'settings',label:'模型设置',icon:<SettingOutlined/>}
 ]
 const route=()=>location.hash.slice(1)||'shelf'
+
+// 旧标签页在服务更新后可能取不到原来的分包。只替换出错的页面，保留导航和任务入口。
+class PageBoundary extends Component<{children:ReactNode},{failed:boolean}>{
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){
+    if(!this.state.failed)return this.props.children
+    return <Alert type="error" showIcon title="页面未能显示"
+      description="可能是页面版本已更新。已提交的任务由本机服务处理，可先在「创作任务」查看进度，无需重复提交。"
+      action={<Button onClick={()=>location.reload()}>重新加载页面</Button>}/>
+  }
+}
 export function LibraryApp(){
   const [path,setPath]=useState(route)
   const [home,setHome]=useState<Home>()
@@ -68,9 +80,11 @@ export function LibraryApp(){
         <Tasks data={home} refresh={reload}/>
       </div>}
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
-      <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload}/>:
-        name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook key={path} data={home} id={id} refresh={reload}/>:name==='settings'?<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
-        !error&&<Spin className="loading"/>}</Suspense>
+      <PageBoundary key={path}>
+        <Suspense fallback={<Spin/>}>{home?reading?<BookDetail data={home} id={id} refresh={reload}/>:
+          name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
+          !error&&<Spin className="loading"/>}</Suspense>
+      </PageBoundary>
     </Layout.Content>
   </Layout>
 }

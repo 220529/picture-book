@@ -5,7 +5,7 @@ import {api,reason,type Drawing,type Page,type Trial,type Home,type Manuscript} 
 import {ArtOptions,StyleSelect,DrawingControls,Field,TextControls,layouts} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,newDrawing,rememberDrawing} from '../shared/catalog'
 import {artPreferences,rememberArt} from '../shared/artPreferences'
-import {planLimit,retryLimits,rewriteLimit} from '../../../shared/planLimits'
+import {planBudget,retryLimits} from '../../../shared/planLimits'
 import {UsageInfo} from '../shared/UsageInfo'
 import {drawIssue} from '../shared/options'
 import {cacheKey,createBook,openManuscript,type PageTrial,type Stored} from './manuscript'
@@ -129,6 +129,7 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
   }
   const imageGroup=data.imageProviders.find(p=>p.id===drawing.provider)
   const textGroup=data.textProviders.find(s=>s.id===choice.textProvider&&!s.issue&&!s.needsKey)
+  const budget=planBudget(choice.effort,retryLimit??textGroup?.planTokens)
   const hasText=data.textProviders.some(s=>!s.issue&&!s.needsKey)
   const [task,setTask]=useState<'write'|'plan'|'rewrite'>()
   const thinking=!!task
@@ -287,16 +288,16 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
         {hasText&&<>
           <h3 id="story-planning">{filled?'分镜与提示词':'故事创作'} <UsageInfo>
             {filled?'将故事和插画要求发送给文本服务，写完提示词后等待你选择是否生图。':'按书名与目标读者写故事。'}
-            {retryLimit&&filled&&<p>本次输出上限 {retryLimit} Token。</p>}
+            {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'仅达到长度限制时，自动提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
           </UsageInfo></h3>
           <TextControls data={data} value={filled?choice:writer} onChange={next=>{
             if(filled)select(next);else chooseWriter(next)
             rememberText(filled?'plan':'write',next)
           }}/>
           {filled&&saved?.task.state==='failed'&&<Field label="本次重试的文本输出上限"
-            hint="仅在长度不足时考虑提高，部分服务不支持更高上限。">
+            hint="指定上限只对这一次生效，不自动重试。请按服务支持的范围选择。">
             <Select aria-label="本次重试的文本输出上限" value={retryLimit??0} onChange={n=>setRetryLimit(n||undefined)}
-              options={[{value:0,label:'默认 · 分镜 '+planLimit+(preview?' / 全书重写 '+rewriteLimit:'')+' Token'},
+              options={[{value:0,label:textGroup?.planTokens?'分组设置 · '+textGroup.planTokens+' Token':'自动 · '+planBudget(choice.effort).initial+' Token 起'},
                 ...retryLimits.map(n=>({value:n,label:n+' Token'}))]}/>
           </Field>}
         </>}

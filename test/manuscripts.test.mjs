@@ -63,13 +63,13 @@ test('两个同组分镜并行，第三本排队，切菜单可查，聊天独�
   }finally{gates.forEach(g=>g.resolve())}
 })
 
-test('分镜达到长度限制时保留原文，一次性增加输出上限只影响指定书稿',async t=>{
+test('xhigh 截断只翻倍一次，仍失败保留原稿，手选上限只影响指定书稿的本次请求',async t=>{
   const limits=[]
   const f=await fixture(t,async(url,key,raw)=>{
     const body=JSON.parse(raw)
     limits.push(body.max_output_tokens)
-    if(limits.length===1)return reply({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
-      output_text:config.key,usage:{output_tokens:8192,output_tokens_details:{reasoning_tokens:7112}}})
+    if(limits.length<=2)return reply({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+      output_text:config.key,usage:{output_tokens:body.max_output_tokens,output_tokens_details:{reasoning_tokens:7112}}})
     return result('小雨伞')
   })
   const {id:textProvider}=await f.api('configure',writer)
@@ -79,7 +79,7 @@ test('分镜达到长度限制时保留原文，一次性增加输出上限只�
   await f.api('manuscripts/start',first)
   const failed=await done(f,first.id)
   assert.equal(failed.task.state,'failed')
-  assert.match(failed.error,/长度限制.*8192.*推理占 7112/)
+  assert.match(failed.error,/重试一次.*长度限制.*65536.*推理占 7112/)
   assert(!failed.error.includes(config.key))
   assert.equal(failed.text.story,first.text.story)
   await f.api('manuscripts/start',second)
@@ -92,7 +92,73 @@ test('分镜达到长度限制时保留原文，一次性增加输出上限只�
   assert.equal(ok.error,undefined)
   await f.api('manuscripts/start',{...first,revision:ok.task.revision})
   await done(f,first.id)
-  assert.deepEqual(limits,[8192,8192,16384,8192])
+  assert.deepEqual(limits,[32768,65536,16384,16384,32768])
+})
+
+test('分镜在原队列名额内重试，保留模型和提示词，丢弃截断文本，不自动生图',async t=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers(),requests=[]
+  const f=await fixture(t,async(url,key,raw)=>{
+    requests.push(JSON.parse(raw))
+    if(requests.length===1)return reply({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},output_text:'残缺分镜'})
+    started.resolve()
+    await gate.promise
+    return result('完整画面')
+  })
+  const draft=sample((await f.api('configure',writer)).id)
+  try{
+    await f.api('manuscripts/start',draft)
+    await started.promise
+    const {manuscripts:[task]}=await f.api('home')
+    assert.equal(task.retrying,32768)
+    assert.equal(task.state,'running')
+    await f.api('manuscripts/start',draft)
+    assert.equal(requests[0].max_output_tokens,16384)
+    assert.deepEqual(requests[1],{...requests[0],max_output_tokens:32768})
+  }finally{gate.resolve()}
+  const saved=await done(f,draft.id)
+  assert.equal(saved.plan.book.pages[0].prompt,'完整画面')
+  const home=await f.api('home')
+  assert.equal(home.manuscripts[0].retrying,undefined)
+  assert.equal(home.shelf.length,0)
+  assert.equal(requests.length,2)
+})
+
+test('分组固定上限可保存和清除，Chat 和 DeepSeek 仅在自动模式下响应 length',async t=>{
+  const limits=[]
+  const f=await fixture(t,async(url,key,raw)=>{
+    const body=JSON.parse(raw)
+    limits.push([body.max_completion_tokens,body.max_tokens])
+    if(limits.length===1||limits.length===2||limits.length===4)return reply({choices:[{finish_reason:'length'}]})
+    return reply({choices:[{finish_reason:'stop',message:{content:'{"pages":[{"end":1,"prompt":"好"}]}'}}]})
+  })
+  const chat={...writer,protocol:'chat'}
+  await assert.rejects(f.api('configure',{...chat,planTokens:65537}),/分镜输出上限/)
+  const {id}=await f.api('configure',{...chat,planTokens:8192})
+  const other=await f.api('configure',{...writer,protocol:'deepseek'})
+  await f.restart()
+  assert.equal((await f.api('home')).textProviders.find(p=>p.id===id).planTokens,8192)
+  const input={textProvider:id,story:'小鸭游来了。'}
+  await assert.rejects(f.api('plan-ai',input),/长度限制.*8192/)
+  await f.api('plan-ai',{...input,textProvider:other.id})
+  await f.api('configure',{...chat,id,planTokens:null})
+  await f.api('plan-ai',input)
+  assert.deepEqual(limits,[[8192,undefined],[undefined,16384],[undefined,32768],[16384,undefined],[32768,undefined]])
+})
+
+test('分镜遭遇过滤、未说明的停止、格式不完整或网关故障时不重发',async t=>{
+  const results=[
+    reply({status:'incomplete',incomplete_details:{reason:'content_filter'}}),
+    reply({status:'incomplete'}),reply({output_text:'{"pages":'}),reply({},502)
+  ]
+  let calls=0
+  const f=await fixture(t,async()=>results[calls++])
+  const {id}=await f.api('configure',writer)
+  for(const pattern of [/内容过滤/,/未提供可识别/,/完整的分页数据/,/HTTP 502/]){
+    const draft=sample(id)
+    await f.api('manuscripts/start',draft)
+    assert.match((await done(f,draft.id)).error,pattern)
+  }
+  assert.equal(calls,4)
 })
 
 test('文本服务未说明、内容过滤、Chat 长度中止分别提示，隐藏原始响应',async t=>{

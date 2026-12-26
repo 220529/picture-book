@@ -1,6 +1,7 @@
 import {lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {Notice} from './errors.ts'
+import {minPlanTokens,maxPlanTokens} from '../shared/planLimits.ts'
 import {serviceKey,serviceModel,serviceAddress} from './models/connection.mjs'
 
 // 直接编辑文件后，下一次读取即生效。格式错误时保留原文件，不用空列表覆盖。
@@ -56,7 +57,10 @@ export function textOptions(row){
   const tier=row.serviceTier??''
   if(typeof effort!=='string'||(effort&&!/^[a-z][a-z0-9_-]{0,23}$/.test(effort))||!['','fast','priority'].includes(tier))
     throw new Notice('请检查推理强度和快速模式。')
-  return {reasoningEffort:effort,serviceTier:tier}
+  const tokens=row.planTokens
+  if(tokens!=null&&(!Number.isSafeInteger(tokens)||tokens<minPlanTokens||tokens>maxPlanTokens))
+    throw new Notice('分镜输出上限应为 '+minPlanTokens+' 到 '+maxPlanTokens+' 的整数。')
+  return {reasoningEffort:effort,serviceTier:tier,planTokens:tokens??undefined}
 }
 export function imageProtocol(value='images'){
   if(!['images','gemini'].includes(value))throw new Notice('请选择图片接口。')
