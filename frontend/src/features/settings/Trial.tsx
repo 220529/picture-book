@@ -1,11 +1,12 @@
-import {useEffect,useState} from 'react'
+import {TrialStatus} from '../../shared/TrialStatus'
+import {useState} from 'react'
 import {Alert,App,Button,ConfigProvider,Input,Select,Upload} from 'antd'
 import {PictureOutlined,UploadOutlined} from '@ant-design/icons'
-import {api,reason,transferText,type Art,type Home,type Trial,type Progress,type ServiceInput} from '../../api'
+import {api,reason,type Art,type Home,type Trial,type ServiceInput} from '../../api'
 import {ArtOptions,Field,StyleSelect,ModelSelect} from '../../shared/Controls'
 import {Picture} from '../../shared/Picture'
 
-function readReference(file:File){
+export async function readReference(file:File){
   if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>4*1024*1024)throw Error('请选择 4 MB 以内的 PNG、JPEG 或 WebP 图片。')
   return new Promise<string>((resolve,reject)=>{
     const reader=new FileReader()
@@ -20,7 +21,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
   const [scene,setScene]=useState(0)
   const [prompt,setPrompt]=useState(data.samples[0][1])
   const [style,setStyle]=useState(0)
-  const [art,setArt]=useState<Art>({})
+  const [art,setArt]=useState<Art>({layout:'auto'})
   const {modal}=App.useApp()
   const [reference,setReference]=useState<File>()
   const [result,setResult]=useState<Trial>()
@@ -28,16 +29,6 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
   const [status,setStatus]=useState('')
   const [error,setError]=useState('')
   const upload=mode==='image'
-  useEffect(()=>{
-    if(busy===undefined)return
-    let stale=false
-    const timer=setInterval(async()=>{
-      const state=await api<Progress>('progress').catch(()=>undefined)
-      const test=state?.tests.find(t=>t.providerId===busy)
-      if(test&&!stale)setStatus(transferText(test))
-    },2000)
-    return ()=>{stale=true;clearInterval(timer)}
-  },[busy])
   async function run(){
     if(busy!==undefined)return
     try{
@@ -51,7 +42,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
       setResult(undefined)
       setBusy(input.id||'')
       onBusy?.(true)
-      setStatus('等待图片…')
+      setStatus('')
       const image=upload&&reference?await readReference(reference):undefined
       const output=await api<Trial>('test',{...input,model:picked.trim(),style,...art,prompt,reference:image})
       setResult(output)
@@ -67,7 +58,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
         {value:'text',label:'文字生图'},{value:'image',label:'参考图生图'}]}/></Field>
       <StyleSelect styles={data.styles} value={style} onChange={setStyle}/>
     </div>
-    <ArtOptions data={data} value={art} onChange={change=>setArt({...art,...change})}/>
+    <ArtOptions data={data} style={style} value={art} onChange={change=>setArt({...art,...change})}/>
     {upload&&<Field label="参考图" hint="最多 4 MB，确认后才发送给中转。需支持图片编辑接口，请勿上传隐私图片。">
       <Upload accept="image/png,image/jpeg,image/webp" maxCount={1} beforeUpload={file=>{setReference(file);return false}}
         onRemove={()=>setReference(undefined)}><Button icon={<UploadOutlined/>}>选择参考图</Button></Upload>
@@ -77,6 +68,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
     <Field label="画面描述"><Input.TextArea aria-label="画面描述" rows={3} maxLength={1500} value={prompt} onChange={e=>{setScene(-1);setPrompt(e.target.value)}}/></Field>
     </ConfigProvider>
     <Button type="primary" icon={<PictureOutlined/>} loading={busy!==undefined} onClick={run}>试画一张</Button>
+    {busy!==undefined&&<TrialStatus provider={busy}/>}
     {status&&<p role="status">{status}</p>}
     {error&&<Alert type="error" title={error}/>}
     {result&&<Picture src={result.src} alt="试画插图"/>}

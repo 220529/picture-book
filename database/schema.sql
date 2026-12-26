@@ -1,27 +1,40 @@
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS books (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, style TEXT NOT NULL,
-  cast TEXT NOT NULL, created TEXT NOT NULL
+  cast TEXT NOT NULL, created TEXT NOT NULL,
+  audience INTEGER NOT NULL, layout TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pages (
   book TEXT NOT NULL REFERENCES books(id), num INTEGER NOT NULL,
-  text TEXT NOT NULL, prompt TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
+  text TEXT NOT NULL, prompt TEXT NOT NULL, question TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
   PRIMARY KEY (book,num)
 );
 CREATE TABLE IF NOT EXISTS book_drawing (
   book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL, model TEXT NOT NULL, concurrency INTEGER NOT NULL
+  provider TEXT NOT NULL, model TEXT NOT NULL, concurrency INTEGER NOT NULL,
+  size TEXT, quality TEXT, automatic INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS book_references (
+  book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, image TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS book_folders (
   book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
   name TEXT NOT NULL UNIQUE
 );
 
+-- 仅显式创建的画风版本共享故事编号，独立创作的同名绘本互不关联。
+CREATE TABLE IF NOT EXISTS book_editions (
+  book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  story TEXT NOT NULL, removed INTEGER
+);
+CREATE INDEX IF NOT EXISTS story_editions ON book_editions(story,removed);
+
 -- 每次确认绘制都新建任务。已关闭任务中仍为 queued 的页从未发送。
 CREATE TABLE IF NOT EXISTS draw_jobs (
   id INTEGER PRIMARY KEY,
   book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   provider TEXT NOT NULL, model TEXT NOT NULL, concurrency INTEGER NOT NULL,
+  origin TEXT, size TEXT, quality TEXT,
   state TEXT NOT NULL CHECK(state IN ('running','completed','stopped','failed','interrupted')),
   created INTEGER NOT NULL, finished INTEGER
 );
@@ -40,4 +53,24 @@ CREATE INDEX IF NOT EXISTS draw_review ON draw_pages(job,num) WHERE state='unkno
 CREATE TABLE IF NOT EXISTS pending_exports (
   book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE
 );
-PRAGMA user_version = 4;
+-- 提交后独立保存书稿。任务列表只读摘要，不返回原文、参考图和分镜。
+CREATE TABLE IF NOT EXISTS manuscripts (
+  id TEXT PRIMARY KEY, revision INTEGER NOT NULL, title TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('queued','running','ready','failed','saved','discarded')),
+  created INTEGER NOT NULL, started INTEGER, pages INTEGER NOT NULL DEFAULT 0,
+  input TEXT, plan TEXT, reference TEXT, error TEXT, book TEXT REFERENCES books(id)
+);
+-- 每页只保留最后一次试画，书稿结束或重新分镜成功时释放。
+CREATE TABLE IF NOT EXISTS manuscript_trials (
+  manuscript TEXT NOT NULL REFERENCES manuscripts(id), num INTEGER NOT NULL,
+  ticket TEXT NOT NULL UNIQUE, adopted INTEGER NOT NULL DEFAULT 0,
+  signature TEXT NOT NULL, anchor TEXT, model TEXT NOT NULL, provider TEXT NOT NULL,
+  size TEXT, quality TEXT, started INTEGER NOT NULL, finished INTEGER NOT NULL,
+  format TEXT NOT NULL, image BLOB NOT NULL,
+  PRIMARY KEY(manuscript,num)
+);
+CREATE TRIGGER IF NOT EXISTS close_trials AFTER UPDATE OF state ON manuscripts
+WHEN NEW.state IN ('saved','discarded','ready') BEGIN
+  DELETE FROM manuscript_trials WHERE manuscript=NEW.id;
+END;
+PRAGMA user_version = 5;

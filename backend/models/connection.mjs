@@ -40,7 +40,7 @@ for (const [subnet, bits] of [
   ['172.16.0.0',12],['192.0.0.0',24],['192.168.0.0',16],['224.0.0.0',3]
 ]) blocked.addSubnet(subnet, bits)
 
-export async function upstream(url, key, payload, signal, contentType='application/json') {
+export async function upstream(url, key, payload, signal, contentType='application/json', google=false) {
   // 只连接刚校验过的地址。https.request 不跟随跳转，保留原域名用于证书校验。
   const { address } = await lookup(url.hostname, { family: 4 })
   if (blocked.check(address)) throw new Notice('请使用公网中转域名。')
@@ -48,7 +48,7 @@ export async function upstream(url, key, payload, signal, contentType='applicati
     const req = request(url, {
       method: payload ? 'POST' : 'GET', family: 4, agent: false, signal,
       lookup: (_host, _opts, cb) => cb(null, address, 4),
-      headers: { 'Authorization': 'Bearer ' + key, Accept: 'application/json',
+      headers: { ...(google ? {'x-goog-api-key':key} : {Authorization:'Bearer '+key}), Accept: 'application/json',
         ...(payload && { 'Content-Type': contentType, 'Content-Length': Buffer.byteLength(payload) }) }
     }, resolve)
     req.on('error', reject)

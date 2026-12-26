@@ -1,3 +1,4 @@
+import { catalog } from './models/catalog.mjs'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { ImageRejected, Notice } from './errors.ts'
 import { apiRoot, settings, upstream, validID } from './models/connection.mjs'
@@ -10,13 +11,7 @@ const reason = new Map([
   [429,'请求过多或额度不足'], [400,'请检查模型和生图参数']
 ])
 export function parseResult(doc, generate) {
-  if (!generate) {
-    const list = Array.isArray(doc) ? doc : doc?.data ?? doc?.models
-    if (!Array.isArray(list)) throw new Notice('中转未返回模型列表，可选内置模型或手填。')
-    const models = list.map(row => typeof row === 'string' ? row : row?.id)
-      .filter(id => validID(id) && /image|flux|dall[-_]?e|imagen|seedream|(?:^|[-/])wanx/i.test(id))
-    return { models: [...new Set(models)].slice(0, 300) }
-  }
+  if (!generate) return catalog(doc,'image')
   const { data, format } = decodeImage(doc)
   return { src: 'data:image/' + format + ';base64,' + data.toString('base64'),
     quality: ['low','medium','high','auto'].includes(doc.quality) ? doc.quality : '',
@@ -24,7 +19,7 @@ export function parseResult(doc, generate) {
 }
 
 // 正式绘图直接向书库交付二进制。试画返回浏览器所需的 data URL。
-function decodeImage(doc) {
+export function decodeImage(doc) {
   const row = doc?.data?.[0]
   const data = row?.b64_json ?? row?.url?.match?.(/^data:image\/(?:png|jpeg|webp);base64,(.*)$/)?.[1]
   if (!data || typeof data !== 'string') throw new Notice('中转未返回内嵌图片，请检查是否支持 b64_json。')
@@ -36,32 +31,62 @@ function decodeImage(doc) {
   return { data: image, format: mime }
 }
 
-async function editBody(fields,reference){
+export function imageOptions(input){
+  const {size,quality}=input
+  if(size!==undefined&&!['auto','1024x640','1536x1024','1024x1024','1024x1536','1152x2048','1536x864'].includes(size))
+    throw new Notice('请选择可用的图片尺寸。')
+  if(quality!==undefined&&!['auto','low','medium','high','1K','2K','4K'].includes(quality))
+    throw new Notice('请选择可用的画质。')
+  return {...(size&&{size}),...(quality&&{quality})}
+}
+export function checkReference(reference){
   const match=typeof reference==='string'&&/^data:image\/(png|jpeg|webp);base64,/.exec(reference)
   if(!match)throw new Notice('请选择 PNG、JPEG 或 WebP 参考图。')
   const data=Buffer.from(reference.slice(match[0].length),'base64')
   if(!data.length||data.length>4*1024*1024)throw new Notice('请选择 4 MB 以内的参考图。')
+  const {format}=decodeImage({data:[{url:reference}]})
+  if(format!==match[1])throw new Notice('参考图内容与格式不符。')
+  return {data,format}
+}
+async function editBody(fields,reference){
+  const {data,format}=checkReference(reference)
   const form=new FormData()
   for(const [name,value] of Object.entries(fields))form.append(name,String(value))
-  form.append('image',new Blob([data],{type:'image/'+match[1]}),'reference.'+match[1])
+  form.append('image',new Blob([data],{type:'image/'+format}),'reference.'+format)
   const response=new Response(form)
   return {payload:Buffer.from(await response.arrayBuffer()),contentType:response.headers.get('content-type')}
 }
 
 async function requestImage(input, generate, download, controller, connect, parse) {
   const { base, key, model } = settings(input)
-  const url = new URL(apiRoot(base) + (!generate ? '/models' : input.reference ? '/images/edits' : '/images/generations'))
+  const google=input.protocol==='gemini'
+  const path=!generate?'/models':google?'/models/'+encodeURIComponent(model.replace(/^models\//,''))+':generateContent':
+    input.reference?'/images/edits':'/images/generations'
+  const url=new URL(apiRoot(base)+path)
   let payload,contentType='application/json'
   if(generate){
-    const fields={model,prompt:input.prompt,size:model==='gpt-image-1'?'1536x1024':'1024x640',quality:'low',n:1,
-      ...(!model.startsWith('gpt-image-')&&{response_format:'b64_json'}),
-      ...(model==='gpt-image-2'&&{output_format:'jpeg',output_compression:88})}
-    if(input.reference)({payload,contentType}=await editBody(fields,input.reference))
-    else payload=JSON.stringify(fields)
+    const {size,quality}=imageOptions(input)
+    if(google){
+      const parts=[{text:input.prompt}]
+      if(input.reference){
+        const {format,data}=checkReference(input.reference)
+        parts.push({inlineData:{mimeType:'image/'+format,data:data.toString('base64')}})
+      }
+      const ratio={'1536x1024':'3:2','1024x1024':'1:1','1024x1536':'2:3','1152x2048':'9:16','1536x864':'16:9'}[size]
+      const imageConfig={...(ratio&&{aspectRatio:ratio}),...(/^[124]K$/.test(quality)&&{imageSize:quality})}
+      payload=JSON.stringify({contents:[{parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig}})
+    }else{
+      const fields={model,prompt:input.prompt,n:1,
+        ...(size&&size!=='auto'&&{size}),
+        ...(quality&&quality!=='auto'&&{quality})
+      }
+      if(input.reference)({payload,contentType}=await editBody(fields,input.reference))
+      else payload=JSON.stringify(fields)
+    }
   }
   const start = performance.now()
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(generate ? 900000 : 25000)])
-  const res = await connect(url, key, payload, signal, contentType)
+  const res = await connect(url, key, payload, signal, contentType, google)
   const first = seconds(start)
   if (res.statusCode !== 200) {
     res.destroy()
@@ -80,7 +105,12 @@ async function requestImage(input, generate, download, controller, connect, pars
       last = performance.now()
     }
   }
-  const doc = await parse(parts)
+  let doc = await parse(parts)
+  if(generate&&google){
+    const image=doc?.candidates?.[0]?.content?.parts?.find(p=>p.inlineData?.data)?.inlineData
+    if(!image)throw new Notice('Gemini 未返回插画，请核对模型及请求结果。')
+    doc={data:[{b64_json:image.data}],model:doc.modelVersion}
+  }
   return {doc, first, bytes, total:seconds(start)}
 }
 
@@ -107,7 +137,7 @@ export function createImageClient(connect = upstream) {
     },
     async models(input, controller) {
       const {doc, ...transfer} = await requestImage(input, false, null, controller, connect, parse)
-      return {event:'done', ...parseResult(doc, false), ...transfer}
+      return {event:'done', ...catalog(doc,'image',input.key), ...transfer}
     },
   }
 }

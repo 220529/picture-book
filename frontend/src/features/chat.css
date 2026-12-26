@@ -2,7 +2,9 @@
 .conversation{overflow:hidden}
 .conversation .ant-card-body{padding:0}
 .chat-toolbar{padding:16px 24px;border-bottom:1px solid #e9ede6}
-.chat-toolbar .ant-select{width:min(340px,100%)}
+.chat-toolbar>.ant-select{min-width:112px}
+.chat-toolbar .text-settings{flex:1 1 500px}
+.chat-toolbar .field{margin:0}
 .chat-toolbar .hint,.composer .hint{margin:0;font-size:13px}
 .chat-feed{display:flex;flex-direction:column;gap:22px;height:clamp(320px,calc(100dvh - 422px),800px);overflow:auto;padding:24px clamp(18px,4vw,48px)}
 .chat-feed>*{flex-shrink:0}

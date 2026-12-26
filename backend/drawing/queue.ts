@@ -3,7 +3,7 @@ import type { Connection, ImageProvider } from '../models/registry.ts'
 import type { createImageClient } from '../provider.mjs'
 import type { DrawingStore } from './store.mjs'
 
-export const drawLimits = { default: 2, max: 20, total: 40 } as const
+export const drawLimits = { default: 'auto', max: 20, total: 40 } as const
 
 export type Page = { num: number; prompt: string; image?: string | null }
 type Download = { first: number; bytes: number }
@@ -14,6 +14,8 @@ type Job = {
   task: number
   provider: ImageProvider
   concurrency: number
+  total: number
+  done: number
   pages: Page[]
   active: ActivePage[]
   paused: boolean
@@ -51,7 +53,7 @@ export class DrawQueue {
     const job = this.jobs.get(id)
     if (!job) return
     const { provider, active, paused, pages, concurrency } = job
-    return { id, task: job.task, providerId: provider.id, model: provider.model, active, paused, waiting: pages.length, concurrency }
+    return { id, task: job.task, total: job.total, done: job.done, providerId: provider.id, model: provider.model, active, paused, waiting: pages.length, concurrency }
   }
 
   status() {
@@ -76,7 +78,7 @@ export class DrawQueue {
     this.assertIdle(id)
     if (!pages.length) throw new Notice('没有待画页面。')
     this.jobs.set(id, {
-      id, task, provider, concurrency, pages: [...pages], active: [], paused: false, controller: new AbortController(),
+      id, task, provider, concurrency, total: pages.length, done: 0, pages: [...pages], active: [], paused: false, controller: new AbortController(),
     })
     this.pump()
   }
@@ -153,6 +155,7 @@ export class DrawQueue {
       const image = await this.images.generate({ ...provider, prompt: page.prompt }, controller,
         ({ first, bytes }: Download) => Object.assign(progress, { first, bytes }))
       if (!this.pages.write(task, id, page.num, image, token)) job.paused = true
+      else job.done++
     } catch (error) {
       job.paused = true
       this.pages.fail(task, page.num, friendly(error), error instanceof ImageRejected)

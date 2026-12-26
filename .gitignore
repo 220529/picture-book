@@ -1,8 +1,21 @@
+# 本机书库、配置和备份
 /data/
-/auth.json
-/auth.json.*.tmp
+auth.json
+auth.json.*
+books.sqlite
+books.sqlite-*
 .env*
-*.log
+!.env.example
+!.env.*.example
+
+# 本机导出包、预览图和样机
+/output/
+
+# 依赖、构建和测试产物
 node_modules/
+/.pnpm-store/
 /frontend/dist/
+/coverage/
+*.tsbuildinfo
+*.log
 .DS_Store

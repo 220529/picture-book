@@ -1,13 +1,16 @@
-import { plan, renderBook, samples, styles, audiences } from '../story.mjs'
-import { materialize } from '../planning.mjs'
+import { ageHints, defaultAudience, renderBook, samples, styles, audiences } from '../story.mjs'
+import { prepareBook } from '../planning.mjs'
 import type { ChatHistory } from '../chat/history.mjs'
 import { drawLimits, type DrawQueue } from '../drawing/queue.ts'
 import type { BookService } from '../books/service.ts'
 import type { Library } from '../library.mjs'
 import type { Kind, ProviderRegistry } from '../models/registry.ts'
 import type { ModelService } from '../models/service.ts'
+import {PageTrials,trialImage} from '../books/trials.mjs'
+import type { Manuscripts } from '../books/manuscripts.mjs'
 
 type Services = {
+  manuscripts: Manuscripts
   library: Library
   books: BookService
   providers: ProviderRegistry
@@ -16,26 +19,42 @@ type Services = {
   chats: ChatHistory
 }
 
-export function routes({ library, books, providers, models, queue, chats }: Services) {
+export function routes({ library, books, providers, models, queue, chats, manuscripts }: Services) {
+  const trials=new PageTrials(library,manuscripts,providers,models)
   return {
-    home: () => ({ shelf: library.shelf(), ...providers.state(), drawLimits, styles, audiences, samples, ...queue.status() }),
+    home: () => ({ manuscripts: manuscripts.list(), shelf: library.shelf(), trash: library.trash(), ...providers.state(), drawLimits, styles, audiences, ageHints, defaultAudience, samples, ...queue.status() }),
     progress: () => queue.status(),
     book: (id: string) => books.detail(id),
-    directory: (id: string) => library.directory(id),
-    reader: (id: string) => renderBook(library.book(id)),
+    directory: (id: string) => { library.assertVisible(id); return library.directory(id) },
+    reader: (id: string) => renderBook(library.book(id),library.editions(id),library.storyId(id)),
     post: {
-      '/api/plan': (input: { outline?: unknown }) => input.outline ? materialize(input,input.outline) : plan(input),
+      '/api/manuscripts/start': manuscripts.start.bind(manuscripts),
+      '/api/manuscripts/open': manuscripts.open.bind(manuscripts),
+      '/api/manuscripts/edit': manuscripts.edit.bind(manuscripts),
+      '/api/manuscripts/trial': trials.paint.bind(trials),
+      '/api/manuscripts/trial-image': ({id,ticket}:{id:string;ticket:string})=>trialImage(library.db,id,ticket),
+      '/api/manuscripts/adopt': trials.select.bind(trials),
+      '/api/manuscripts/reference': manuscripts.setReference.bind(manuscripts),
+      '/api/manuscripts/remove': manuscripts.remove.bind(manuscripts),
+      '/api/plan': prepareBook,
       '/api/create': books.create.bind(books),
+      '/api/edit': books.edit.bind(books),
+      '/api/books/trash': books.trash.bind(books),
+      '/api/books/empty-trash': ({versions}:{versions:{id:string;removed:number}[]})=>library.emptyTrash(versions),
+      '/api/books/restore': ({id}:{id:string})=>library.restore(id),
+      '/api/books/restyle': (input:Parameters<BookService['restyle']>[0])=>books.restyle(input,models),
       '/api/drawing': books.saveDrawing.bind(books),
       '/api/draw': books.draw.bind(books),
       '/api/keep': books.keep.bind(books),
       '/api/export': books.exportAgain.bind(books),
       '/api/stop': ({ id }: { id: string }) => queue.stop(id),
-      '/api/configure': models.configure.bind(models),
-      '/api/remove': models.remove.bind(models),
+      '/api/configure': (input: Parameters<ModelService['configure']>[0])=>{manuscripts.assertEditable(input);return models.configure(input)},
+      '/api/remove': (input: Parameters<ModelService['remove']>[0])=>{manuscripts.assertEditable(input);return models.remove(input)},
       '/api/default': ({ id, kind }: { id: string; kind?: Kind }) => providers.setDefault(id, kind),
       '/api/text-models': models.textModels.bind(models),
       '/api/text-test': models.testText.bind(models),
+      '/api/catalog': models.catalog.bind(models),
+      '/api/rewrite': models.rewrite.bind(models),
       '/api/plan-ai': models.plan.bind(models),
       '/api/chat': models.chat.bind(models),
       '/api/chats': chats.list.bind(chats),

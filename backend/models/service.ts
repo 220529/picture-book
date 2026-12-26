@@ -1,18 +1,23 @@
+import { planLimit, rewriteLimit, retryLimits } from '../../shared/planLimits.ts'
+import { textOptions } from '../auth.mjs'
+import { serviceModel } from './connection.mjs'
+import { imageOptions } from '../provider.mjs'
 import { Notice } from '../errors.ts'
-import { testPrompt, readerGuide } from '../story.mjs'
-import { chatPrompt, parseReply, type Message } from '../chat/replies.ts'
+import { testPrompt, writingGuide } from '../story.mjs'
+import { chatPrompt, parseReply } from '../chat/replies.ts'
 import type { ChatHistory } from '../chat/history.mjs'
-import { suggestPlan } from '../planning.mjs'
+import { rewriteBook, rewritePage, rewriteScenes, suggestPlan } from '../planning.mjs'
 import type { DrawQueue } from '../drawing/queue.ts'
 import type { createImageClient } from '../provider.mjs'
 import type { createTextClient } from '../text.mjs'
 import type { Kind, ProviderInput, ProviderRegistry, TextProvider } from './registry.ts'
 
+const bookPromptTimeout=5*60*1000
 type TextInput = {
-  textProvider?: string; messages?: unknown; message?: string; title?: string; story?: string; style?: number
-  audience?: number; prefix?: string; conversation?: {day:string;id:string;revision:number}
+  textModel?: string; effort?: string; textProvider?: string; message?: string; title?: string; story?: string; style?: number
+  audience?: number; sourceIndex?: number; prefix?: string; conversation?: {day:string;id:string;revision:number}
 }
-type TrialInput = ProviderInput & { prompt?: string; style?: number; reference?: string; audience?: number; prefix?: string }
+type TrialInput = ProviderInput & { exact?:boolean; size?:string; quality?:string; prompt?: string; style?: number; reference?: string; audience?: number; prefix?: string; cast?: string; layout?: string; freedom?: string }
 
 export class ModelService {
   private readonly writing = new Set<string>()
@@ -47,26 +52,51 @@ export class ModelService {
     this.providers.remove(input.id, input.kind)
   }
 
+  async catalog(input: ProviderInput, controller: AbortController) {
+    if(!input.id)throw new Notice('请选择服务分组。')
+    if(input.kind==='text')return this.text.catalog(this.providers.text(input.id))
+    return this.images.models(this.providers.image(input.id),controller)
+  }
+
   imageModels(input: ProviderInput, controller: AbortController) {
     return this.images.models(this.providers.preview(input), controller)
   }
 
   trial(input: TrialInput, controller: AbortController) {
     const config = this.providers.preview(input)
-    const { prompt, style, reference, audience, prefix } = input
+    const { prompt, reference } = input
+    if(input.exact&&(!prompt?.trim()||prompt.length>6000))throw new Notice('请检查本页提示词。')
     return this.queue.trial(input.id || '', {
-      ...config, prompt: testPrompt({ prompt, style, reference, audience, prefix }), reference,
+      ...config, ...imageOptions(input), prompt: input.exact ? prompt! : testPrompt(input), reference,
     }, controller)
   }
 
   async textModels(input: ProviderInput) {
     const config = this.providers.resolve({ ...input, kind: 'text', model: 'list-models' })
-    const models = await this.text.list(config)
-    return { models: models.filter(id => !/image|embedding|audio|tts|whisper|moderation/i.test(id)).slice(0, 300) }
+    return this.text.catalog(config)
+  }
+
+  private selectedText(input: TextInput) {
+    const saved = this.providers.text(input.textProvider)
+    const group = {...saved}
+    if(input.textModel!==undefined)group.model=serviceModel(input.textModel)
+    if(group.model!==saved.model){ delete group.reasoningEffort; delete group.serviceTier }
+    if(input.effort!==undefined)group.reasoningEffort=textOptions({reasoningEffort:input.effort}).reasoningEffort
+    return group
+  }
+
+  // 长分镜由书稿队列调度。配置仅驻留内存，对话等交互请求仍有独立的名额。
+  prepareManuscript(input: TextInput, rewrite: boolean, retryLimit?: number) {
+    const group=this.selectedText(input)
+    if(retryLimit!==undefined&&!retryLimits.includes(retryLimit))throw new Notice('请选择可用的文本输出上限。')
+    const limit=retryLimit??(rewrite?rewriteLimit:planLimit)
+    const complete=(prompt:string)=>this.text.complete(group,prompt,limit,bookPromptTimeout)
+    return {provider:group.id,model:group.model,effort:group.reasoningEffort??'',
+      run:()=>rewrite?rewriteBook(input,complete):suggestPlan(input,complete)}
   }
 
   private async withText<T>(input: TextInput, run: (group: TextProvider) => Promise<T>) {
-    const group = this.providers.text(input.textProvider)
+    const group=this.selectedText(input)
     if (this.writing.has(group.id)) throw new Notice('这个分组正在处理文本，请稍后再试。')
     this.writing.add(group.id)
     try {
@@ -82,14 +112,26 @@ export class ModelService {
 
   plan(input: TextInput) {
     return this.withText(input, group =>
-      suggestPlan(input, (prompt: string) => this.text.complete(group, prompt, 8192)))
+      suggestPlan(input, (prompt: string) => this.text.complete(group, prompt, planLimit, bookPromptTimeout)))
+  }
+
+  rewrite(input: TextInput & {all?:boolean}) {
+    if(input.all===true)return this.withText(input, group =>
+      rewriteBook(input,(prompt:string)=>this.text.complete(group,prompt,rewriteLimit,bookPromptTimeout)))
+    return this.withText(input, group =>
+      rewritePage(input, (prompt: string) => this.text.complete(group,prompt,2400)))
+  }
+
+  restyle(input: TextInput, book: {pages:unknown[];cast:string}, style:string) {
+    return this.withText(input, group =>
+      rewriteScenes(book,(prompt:string)=>this.text.complete(group,prompt,rewriteLimit,bookPromptTimeout),style))
   }
 
   write(input: TextInput) {
     return this.withText(input, async group => {
       const title = input.title?.trim()
       if (!title || title.length>60) throw new Notice('请填写书名。')
-      const prompt = ['请以给定书名为灵感，创作约 350 字的全新中文绘本故事。',readerGuide(input.audience),
+      const prompt = ['请以给定书名为灵感，创作一篇有起伏、有结尾的全新中文绘本故事。',writingGuide(input.audience),
         '只输出正文，不要书名、页码和解释。不要复刻已有作品。',JSON.stringify({title})].join('\n')
       return {text:await this.text.complete(group,prompt,3200)}
     })
@@ -97,23 +139,18 @@ export class ModelService {
 
   chat(input: TextInput) {
     return this.withText(input, async group => {
-      let message=input.message
-      let prior:Message[]=[]
-      // 兼容旧客户端的消息数组。新页面只提交本轮问题，历史由后端按会话读取。
-      if (message===undefined&&Array.isArray(input.messages)&&!input.conversation) {
-        const rows=input.messages
-        if (rows.length%2!==1||rows.some((m,i)=>m?.role!==(i%2?'assistant':'user')||
-          typeof m.content!=='string'||!m.content.trim()||m.content.length>6000))throw new Notice('请检查对话内容。')
-        message=rows.at(-1)?.content
-        prior=rows.slice(0,-1).map(({role,content})=>({role,content}))
-      }
+      const { message } = input
       if (typeof message!=='string'||!message.trim()||message.length>6000)throw new Notice('请填写 1 到 6000 个字符。')
       const question=message.trim()
       const chat=this.chats.prepare(input.conversation,group.id,group.model)
-      const prompt=chatPrompt(input.conversation?chat.messages:prior,question)
+      const {sourceIndex}=input
+      const source=sourceIndex===undefined?undefined:chat.messages[sourceIndex]
+      if(sourceIndex!==undefined&&(!Number.isSafeInteger(sourceIndex)||source?.role!=='assistant'||!source.title))
+        throw new Notice('请重新选择对话里的故事成稿。')
+      const prompt=chatPrompt(chat.messages,question,writingGuide(input.audience),source)
       const answer=parseReply(await this.text.complete(group,prompt,4800))
       try {
-        return {text:answer.content,title:answer.title,history:chat.append(question,answer)}
+        return {text:answer.content,title:answer.title,history:chat.append(source?`改写《${source.title}》\n${question}`:question,answer)}
       } catch {
         return {text:answer.content,title:answer.title,unsaved:true}
       }

@@ -29,8 +29,8 @@ export class DrawingStore {
   // 新建绘本和启动首次绘制共用一个事务。续画则与本次选项一起提交。
   insert(book, drawing, pages) {
     const {lastInsertRowid: job} = this.db.prepare(`INSERT INTO draw_jobs
-      (book,provider,model,concurrency,state,created) VALUES(?,?,?,?,'running',?)`)
-      .run(book, drawing.provider, drawing.model, drawing.concurrency, Date.now())
+      (book,provider,model,concurrency,origin,size,quality,state,created) VALUES(?,?,?,?,?,?,?,'running',?)`)
+      .run(book, drawing.provider, drawing.model, drawing.concurrency, drawing.origin??null, drawing.size??null, drawing.quality??null, Date.now())
     const insert = this.db.prepare("INSERT INTO draw_pages(job,num,state) VALUES(?,?,'queued')")
     for (const page of pages) insert.run(job, page.num)
     return job

@@ -1,4 +1,22 @@
-import type {Drawing,Entry,Home,Job,Service} from '../api'
+import type {Drawing,Edition,Entry,Home,Job,Service} from '../api'
+
+export function editionOptions(versions:Edition[]){
+  return versions.map((v,i)=>{
+    const duplicate=versions.some(other=>other.id!==v.id&&other.style===v.style)
+    const name=v.style.split('，')[0]+(duplicate?' · '+(i+1):'')
+    return {value:v.id,label:name+(v.ready!==v.total?'（'+v.ready+'/'+v.total+' 页）':'')}
+  })
+}
+export function groupShelf(books:Entry[]){
+  const groups=new Map<string,Entry[]>()
+  for(const book of books){
+    const key=book.storyId||book.id
+    const editions=groups.get(key)
+    if(editions)editions.unshift(book)
+    else groups.set(key,[book])
+  }
+  return [...groups.values()]
+}
 
 export function shelfStatus(book:Entry,job?:Job):{state:string;label:string;color:string;read?:boolean}{
   if(job)return {label:'查看进度',color:'processing',state:job.paused?'等待已发请求':job.active.length?'绘制中':'排队中'}
@@ -14,12 +32,10 @@ export function shelfStatus(book:Entry,job?:Job):{state:string;label:string;colo
   return {state,label:book.ready||book.taskState?'继续配图':'查看分页',color:'default'}
 }
 
-export const models=['gpt-image-2','gpt-image-1']
-export function initialDrawing(data:Home,saved?:Drawing,remembered=0):Drawing{
+export function initialDrawing(data:Home,saved?:Drawing):Drawing{
   if(saved)return saved
   const group=data.imageProviders.find(p=>p.current)??data.imageProviders[0]
-  return {provider:group?.id||'',model:group?.model||models[0],
-    concurrency:Number.isInteger(remembered)&&remembered>0&&remembered<=data.drawLimits.max?remembered:data.drawLimits.default}
+  return {provider:group?.id||'',model:group?.model||'',concurrency:data.drawLimits.max,automatic:true,size:'1536x1024',quality:'auto'}
 }
 export function drawIssue(group:Service|undefined,drawing:Drawing,max:number){
   if(!group)return '请选择服务分组。'

@@ -7,7 +7,18 @@ import {Readable,duplexPair} from 'node:stream'
 import {request} from 'node:http'
 import {build} from '../backend/server.mjs'
 
-const story={title:'花园',story:'小兔坐在树下，问：“蝴蝶！你要去哪儿？”\n\n蝴蝶停在一朵蒲公英上。“我在等你。”'}
+import {storyUnits} from '../backend/story.mjs'
+
+// 模拟已审核的分镜，每段一页。队列、导出与恢复测试无需真实模型。
+export function reviewed(source){
+  let end=0
+  const pages=source.split('\n\n').map((paragraph,i)=>{
+    end+=storyUnits(paragraph).length
+    return {end,prompt:'测试分镜 '+(i+1),question:'你看见了什么？'}
+  })
+  return {story:source,outline:{pages}}
+}
+const story={title:'花园',...reviewed('小兔坐在树下，问：“蝴蝶！你要去哪儿？”\n\n蝴蝶停在一朵蒲公英上。“我在等你。”')}
 const config={name:'画室',base:'https://studio.invalid',key:'fake-fixture-only',model:'gpt-image-2'}
 const pixel='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const picture={data:[{b64_json:pixel}],quality:'medium'}

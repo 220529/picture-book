@@ -1,33 +1,46 @@
-export type Service={id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; issue?:string; needsKey:boolean}
-export type Drawing={provider:string; model:string; concurrency:number}
-export type Art={audience?:number;prefix?:string}
-export type Manuscript=Art & {title:string; story:string; style:number}
+export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; issue?:string; needsKey:boolean}
+export type Drawing={provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
+export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
+export type Manuscript=Art & {title:string; story:string; style:number; cast?:string}
 export type ChatMessage={role:'user'|'assistant';content:string;title?:string}
 export type Chat={id:string;provider:string;model:string;updated:number;messages:ChatMessage[]}
 export type ChatHistory={days:string[];day:string;sessions:{id:string;title:string;updated:number}[];active?:Chat}
 export type ChatResult={text:string;title?:string;history?:ChatHistory;unsaved?:boolean}
-export type Page={num:number; text:string; prompt:string; image?:string; error?:string; model?:string}
-export type Book={id:string; title:string; style:string; cast:string; pages:Page[]; outline?:{title:string;cast:string;pages:{end:number;prompt:string}[]}}
+export type Edit={num:number;text:string;prompt:string}
+export type Page={num:number;question:string;layout:string; text:string; prompt:string; image?:string; error?:string; model?:string}
+export type Book={id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
+export type Preview=Pick<Book,'title'|'style'|'cast'|'pages'>&{
+  outline:{title:string;cast:string;pages:{end:number;prompt:string;question:string}[]}
+}
 type TaskState='running'|'completed'|'stopped'|'failed'|'interrupted'
 type Task=Drawing & {
   id:number; state:TaskState; created:number; finished:number|null
   pages:{num:number; state:'queued'|'sending'|'saved'|'failed'|'unknown'; started:number|null; finished:number|null}[]
 }
 type Review={num:number; job:number; started:number; provider:string; model:string; error:string}
-export type Entry=Pick<Book,'id'|'title'|'style'> & {
-  total:number; ready:number; cover?:string; provider?:string; model?:string; created:string
+export type Edition=Pick<Book,'id'|'style'> & {total:number; ready:number}
+export type Removed=Pick<Book,'id'|'title'|'style'> & {removed:number}
+export type Entry=Edition & {
+  storyId:string; title:string; cover?:string; size?:string; layout?:string; audience?:number; provider?:string; model?:string; created:string
   taskState:TaskState|null; reviewCount:number; exportPending:number; errors:number
 }
 export type Transfer={started:number; bytes?:number}
-export type Job={id:string; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number}
-export type Progress={jobs:Job[]; tests:(Transfer&{providerId:string})[]}
+export type Job={id:string;total:number;done:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number}
+export type Progress={jobs:Job[]; tests:(Transfer&{providerId:string;model:string})[]}
+export type ManuscriptTask={id:string;revision:number;provider?:string;model?:string;adopted?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
 export type Home=Progress & {
-  shelf:Entry[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]
-  drawLimits:{max:number; default:number; total:number}; audiences:string[]
+  manuscripts:ManuscriptTask[]
+  shelf:Entry[]; trash:Removed[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]
+  drawLimits:{max:number; default:string; total:number}; audiences:string[]; ageHints:string[]; defaultAudience:number
 }
-export type Detail={book:Book; folder:string; progress?:Job; drawing?:Drawing; task?:Task; reviews:Review[]; exportPending:boolean}
+export type ImageInfo={num:number;model:string;origin:string;quality?:string;size?:string;bytes?:number;started:number;finished:number;versions:number;provider:string}
+export type Detail={book:Book;editions:Edition[];hasReference:boolean;imageDetails:ImageInfo[]; folder:string; progress?:Job; drawing?:Drawing; task?:Task; reviews:Review[]; exportPending:boolean}
+export type TextTrial={
+  actual:{model:string;effort:string;tier:string}
+  examples:{text:string;prompt:string}[]
+}
 export type Trial={src:string; total:number; bytes:number}
-export type ServiceInput={id?:string; base?:string; key?:string; name?:string; model?:string; limit?:number}
+export type ServiceInput={protocol?:string;id?:string; base?:string; key?:string; name?:string; model?:string; limit?:number}
 export async function api<T=void>(path:string,body?:unknown):Promise<T>{
   const res=await fetch('/api/'+path,body===undefined?{}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error'

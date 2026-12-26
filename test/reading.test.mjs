@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
 import {initialDrawing,baseAddress,drawIssue,shelfStatus} from '../frontend/src/shared/options.ts'
 import {api} from '../frontend/src/api/index.ts'
-import {plan,renderBook} from '../backend/story.mjs'
+import {renderBook} from '../backend/story.mjs'
+import {prepareBook} from '../backend/planning.mjs'
+import {reviewed} from './fixture.mjs'
 
 test('全书已有图也能看见重画中断和待核对提示，保留原图后可直接阅读',()=>{
   const entry={ready:2,total:2,reviewCount:0,errors:0,taskState:'interrupted'}
@@ -25,7 +27,7 @@ test('网页代理返回 502 HTML 时保留状态码，不展示响应原文，�
 })
 
 test('导出的网页脚本可离线翻页，最后一页能从头读',()=>{
-  const book=plan({story:'第一朵花开了。\n\n小兔说：“你好！”'})
+  const book=prepareBook(reviewed('第一朵花开了。\n\n小兔说：“你好！”'))
   book.pages[0].image='first.png'
   const html=renderBook(book)
   assert.equal(book.pages.length,2)
@@ -79,9 +81,8 @@ test('导出的网页脚本可离线翻页，最后一页能从头读',()=>{
   assert.equal(localStorage['reading:/book'],'2')
 })
 test('新书预选默认服务，旧书保留各自模型和并发数，地址写法等价',()=>{
-  const data={imageProviders:[{id:'a',model:'gpt-image-1'},{id:'b',current:1,model:'gpt-image-2'}],drawLimits:{max:20,default:2}}
-  assert.deepEqual(initialDrawing(data),{provider:'b',model:'gpt-image-2',concurrency:2})
-  assert.equal(initialDrawing(data,undefined,8).concurrency,8)
+  const data={imageProviders:[{id:'a',model:'gpt-image-1'},{id:'b',current:1,model:'gpt-image-2'}],drawLimits:{max:20,default:'auto'}}
+  assert.deepEqual(initialDrawing(data),{provider:'b',model:'gpt-image-2',concurrency:20,automatic:true,size:'1536x1024',quality:'auto'})
   const saved={provider:'a',model:'gpt-image-2',concurrency:7}
   assert.deepEqual(initialDrawing(data,saved,19),saved)
   assert.equal(drawIssue(undefined,saved,20),'请选择服务分组。')

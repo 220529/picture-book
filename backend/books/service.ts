@@ -1,31 +1,40 @@
 import { Notice } from '../errors.ts'
+import {verifiedTrials} from './trials.mjs'
+import { styles } from '../story.mjs'
+import type { ModelService } from '../models/service.ts'
 import { drawLimits, type DrawQueue, type Page } from '../drawing/queue.ts'
-import { materialize } from '../planning.mjs'
+import { prepareBook,checkedPrompt } from '../planning.mjs'
 import { serviceModel } from '../models/connection.mjs'
-import { plan } from '../story.mjs'
+import { imageOptions,checkReference } from '../provider.mjs'
 import type { Library } from '../library.mjs'
 import type { ProviderRegistry } from '../models/registry.ts'
 
-type Drawing = { provider: string; model: string; concurrency: number }
+type Drawing = { provider: string; model: string; concurrency: number; automatic?:boolean; size?:string; quality?:string; origin?:string }
 type NewBook = Partial<Drawing> & {
   title?: string
+  reference?:string
   story: string
   style?: number
   audience?: number
   prefix?: string
   cast?: string
-  length?: number
+  layout?: string
+  freedom?: string
+  edits?: {num:number; text:string; prompt:string}[]
+  manuscript?: {id:string;revision:number}
+  adopted?: string[]
   outline?: unknown
   draw?: boolean
   count?: number
 }
-type DrawInput = Partial<Drawing> & { id: string; page?: number; reviewJob?: number; after?: number }
+type DrawInput = Partial<Drawing> & { id: string; redrawAll?:boolean; count?:number; page?: number; reviewJob?: number; after?: number; useReference?: boolean }
 
 // 绘本服务决定要画哪些页。调度器只接收已经校验的分组、模型和页列表。
 export class BookService {
   private readonly library: Library
   private readonly providers: ProviderRegistry
   private readonly queue: DrawQueue
+  private readonly styling = new Set<string>()
 
   constructor(library: Library, providers: ProviderRegistry, queue: DrawQueue) {
     this.library = library
@@ -36,7 +45,10 @@ export class BookService {
   detail(id: string) {
     return {
       book: this.library.book(id),
+      editions: this.library.editions(id),
       folder: this.library.folderName(id),
+      imageDetails:this.library.imageDetails(id),
+      hasReference:this.library.hasReference(id),
       drawing: this.library.drawing(id),
       progress: this.queue.progress(id),
       task: this.library.tasks.latest(id),
@@ -45,27 +57,73 @@ export class BookService {
     }
   }
 
-  private selection(input: Partial<Drawing>, previous?: Drawing): Drawing {
+  trash({id,ids}:{id:string;ids:string[]}){
+    const editions=this.library.editions(id)
+    const available=editions.map((row:{id:string})=>row.id)
+    if(!Array.isArray(ids)||!available.includes(id)||!ids.includes(id)||new Set(ids).size!==ids.length||
+       (ids.length!==1&&ids.length!==available.length)||ids.some(key=>!available.includes(key)))
+      throw new Notice('版本列表有变化，请刷新后确认要删除的版本。')
+    for(const key of ids){
+      this.queue.assertIdle(key)
+      if(this.styling.has(key))throw new Notice('换画风尚未完成，请稍后再删除。')
+    }
+    this.library.moveToTrash(ids)
+  }
+
+  async restyle(input:{id:string;style:number;textProvider:string},models:ModelService){
+    const {id,style}=input
+    const source=this.library.book(id)
+    const next=styles[style]
+    if(!Number.isInteger(style)||!next||next===source.style)throw new Notice('请选择一种不同的画风。')
+    if(this.styling.has(id))throw new Notice('这本书正在生成新画风，请稍候。')
+    this.styling.add(id)
+    try{
+      const {edits}=await models.restyle(input,source,next)
+      const pages=source.pages.map((page:Page,i:number)=>({...page,prompt:edits[i].prompt}))
+      // 新版独立配图，不传递原画风的参考图或旧版绘制记录。
+      const result=this.library.create({...source,style:next,pages},this.library.drawing(id),false,undefined,this.library.storyId(id))
+      return {id:result.id}
+    }finally{this.styling.delete(id)}
+  }
+
+  edit({id,page,text,prompt,question,before}: {id:string;page:number;text:string;prompt:string;question:string;before:unknown}){
+    this.queue.assertIdle(id)
+    if(this.styling.has(id))throw new Notice('请等待换画风完成再编辑本页。')
+    this.library.edit(id,page,text,checkedPrompt(prompt),question,before)
+  }
+
+  private selection(input: Partial<Drawing>, count:number, previous?: Drawing): Drawing {
     const provider = input.provider ?? previous?.provider
     const row = this.providers.state().imageProviders.find(item => item.id === provider)
     if (!provider || !row) throw new Notice('请在模型设置里添加中转或重新选择服务分组。')
     const model = serviceModel(input.model ?? (previous?.provider === provider ? previous.model : row.model))
-    const concurrency = input.concurrency === undefined ? previous?.concurrency ?? drawLimits.default : input.concurrency
-    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > drawLimits.max) {
+    const automatic=input.automatic??(input.concurrency===undefined&&(previous?.automatic??!previous))
+    const concurrency=automatic?Math.min(drawLimits.max,count):input.concurrency===undefined?previous?.concurrency:input.concurrency
+    if (typeof concurrency!=='number'||!Number.isInteger(concurrency) || concurrency < 1 || concurrency > drawLimits.max) {
       throw new Notice('同时绘制的页数应为 1 到 ' + drawLimits.max + ' 的整数。')
     }
-    return { provider, model, concurrency }
+    const {size,quality}=imageOptions({...previous,...input})
+    if(quality&&quality!=='auto'&&(/K$/.test(quality)!==(row.protocol==='gemini')))throw new Notice('请为当前图片服务重新选择画质。')
+    return { provider, model, concurrency, automatic, size, quality, origin:row.base?new URL(row.base).origin:undefined }
   }
 
   create(input: NewBook) {
-    const book = input.outline === undefined ? plan(input) : materialize(input, input.outline)
+    if(input.manuscript){
+      const saved=this.library.savedManuscript(input.manuscript)
+      if(saved)return {id:saved}
+    }
+    const book = prepareBook(input)
+    if(input.reference!==undefined)checkReference(input.reference)
     if (input.draw === true && input.count !== book.pages.length) {
       throw new Notice('页数已变化，请重新预览。')
     }
-    const drawing = input.provider || input.draw === true ? this.selection(input) : undefined
-    const provider = input.draw === true && drawing ? this.providers.image(drawing.provider, drawing.model) : undefined
-    const { id, task } = this.library.create(book, drawing, !!provider)
-    if (task && provider && drawing) this.queue.start(id, task, provider, drawing.concurrency, book.pages)
+    const drawing = input.provider || input.draw === true ? this.selection(input,book.pages.length) : undefined
+    const accepted=verifiedTrials(this.library.db,input,book.pages,drawing)
+    const pending=book.pages.filter((p:Page)=>!accepted.some((t:{num:number})=>t.num===p.num))
+    if(drawing?.automatic&&pending.length)drawing.concurrency=Math.min(drawing.concurrency,pending.length)
+    const provider = input.draw === true && drawing && pending.length ? this.providers.image(drawing.provider, drawing.model) : undefined
+    const { id, task } = this.library.create(book, drawing, !!provider,input.reference,undefined,input.manuscript,accepted)
+    if (task && provider && drawing) this.queue.start(id, task, {...provider,...imageOptions(drawing),reference:input.reference}, drawing.concurrency, pending)
     return { id }
   }
 
@@ -74,7 +132,7 @@ export class BookService {
       throw new Notice('页码有误。')
     }
     this.queue.assertIdle(input.id)
-    return this.selection(input, this.library.drawing(input.id))
+    return this.selection(input, this.library.book(input.id).pages.length,this.library.drawing(input.id))
   }
 
   saveDrawing(input: DrawInput) {
@@ -96,22 +154,29 @@ export class BookService {
     if (page ? reviews.get(page) !== reviewJob : reviewJob !== undefined) {
       throw new Notice('请刷新绘本，核对上次请求和用量后，单独确认本页。')
     }
-    const pending = pages.filter(p => page ? p.num === page : !p.image && !reviews.has(p.num))
+    if(input.redrawAll===true&&(page!=null||reviews.size||input.count!==pages.length||after===undefined))
+      throw new Notice('整本重画前请刷新并核对页数及待核对的请求。')
+    const pending = input.redrawAll===true?pages:pages.filter(p => page ? p.num === page : !p.image && !reviews.has(p.num))
     if (!pending.length && !page && reviews.size) throw new Notice('剩余页面需逐页核对用量，未发送请求。')
     if (!pending.length) throw new Notice('没有待画页面。')
     const provider = this.providers.image(drawing.provider, drawing.model)
-    const task = tasks.begin(id, drawing, pending)
-    this.queue.start(id, task, provider, drawing.concurrency, pending)
+    const reference=input.useReference===true?this.library.reference(id):undefined
+    if(input.useReference&&!reference)throw new Notice('缺少角色参考图，请刷新绘本。')
+    const concurrency=drawing.automatic?Math.min(drawLimits.max,pending.length):drawing.concurrency
+    const task = tasks.begin(id, {...drawing,concurrency}, pending)
+    this.queue.start(id, task, {...provider,...imageOptions(drawing),reference}, concurrency, pending)
   }
 
   keep({ id, page, reviewJob }: DrawInput) {
     this.queue.assertIdle(id)
     if (!Number.isInteger(page) || !Number.isInteger(reviewJob)) throw new Notice('请指定要保留原图的页面和任务。')
+    this.library.assertVisible(id)
     this.library.tasks.keep(id, page, reviewJob)
   }
 
   exportAgain({ id }: { id: string }) {
     this.queue.assertIdle(id)
+    this.library.assertVisible(id)
     if (this.library.exportPending(id) && !this.library.export(id)) {
       throw new Notice('离线文件仍未更新，请检查目录和可用空间。')
     }

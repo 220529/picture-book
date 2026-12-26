@@ -5,7 +5,7 @@ import { Library } from '../backend/library.mjs'
 import { BookService } from '../backend/books/service.ts'
 import { ProviderRegistry } from '../backend/models/registry.ts'
 import { DrawQueue } from '../backend/drawing/queue.ts'
-import { config, pixel } from './fixture.mjs'
+import { config, pixel, reviewed } from './fixture.mjs'
 
 const [root, phase] = process.argv.slice(2)
 if (!root || !basename(root).startsWith('picture-book-test-')) throw Error('需要临时书库')
@@ -33,5 +33,5 @@ if (phase === 'committed') {
   library.export = id => calls ? crash() : original(id)
 }
 const story = phase === 'sending' ? '小花开了。\n\n蝴蝶飞来。\n\n它们跳起了舞。' : '小花开了。'
-books.create({title:'临时花园',story,provider,draw:true,count:phase==='sending'?3:1,concurrency:1})
+books.create({title:'临时花园',...reviewed(story),provider,draw:true,count:phase==='sending'?3:1,concurrency:1})
 if (phase === 'queued') crash()

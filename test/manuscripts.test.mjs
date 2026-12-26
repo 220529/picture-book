@@ -1,0 +1,228 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {setTimeout as delay} from 'node:timers/promises'
+import {fixture,reply,config,picture,pixel} from './fixture.mjs'
+
+const writer={...config,kind:'text',model:'writer'}
+const sample=(textProvider,title='雨伞')=>({
+  id:randomUUID(),text:{title,story:title+'落在草地上。',audience:2,style:1},
+  choice:{size:'1536x1024',automatic:true,concurrency:20},target:{textProvider,textModel:'story-demo',effort:'high'}
+})
+const result=prompt=>reply({output_text:JSON.stringify({pages:[{end:1,prompt}]})})
+const open=(f,id)=>f.api('manuscripts/open',{id})
+async function done(f,id){
+  for(let i=0;i<100;i++){
+    const record=await open(f,id)
+    if(['ready','failed'].includes(record.task.state))return record
+    await delay(10)
+  }
+  throw Error('书稿未结束')
+}
+
+test('两个同组分镜并行，第三本排队，切菜单可查，聊天独立，重复请求不重发',async t=>{
+  const gates=[0,1,2].map(()=>Promise.withResolvers())
+  let calls=0
+  const f=await fixture(t,async(url,key,body)=>{
+    const request=JSON.parse(body)
+    if(request.model==='writer')return reply({output_text:'可以接着写。'})
+    assert(!body.includes(pixel))
+    const n=calls++
+    await gates[n].promise
+    return result('插画 '+n)
+  })
+  const {id}=await f.api('configure',writer)
+  const drafts=['甲','乙','丙'].map(name=>sample(id,name))
+  drafts[0].reference='data:image/png;base64,'+pixel
+  try{
+    for(const d of drafts)await f.api('manuscripts/start',d)
+    await f.api('manuscripts/start',drafts[0])
+    const {manuscripts}=await f.api('home')
+    assert.equal(calls,2)
+    assert.deepEqual(manuscripts.map(m=>m.state),['queued','running','running'])
+    assert(!JSON.stringify(manuscripts).includes('草地'))
+    assert(!JSON.stringify(manuscripts).includes(pixel))
+    assert.equal((await f.api('chat',{textProvider:id,message:'你好'})).text,'可以接着写。')
+    await assert.rejects(f.api('remove',{id,kind:'text'}),/有书稿/)
+    await assert.rejects(f.api('manuscripts/remove',{id:drafts[2].id,revision:1}),/更新/)
+    gates[1].resolve()
+    assert.equal((await done(f,drafts[1].id)).plan.book.pages[0].prompt,'插画 1')
+    assert.equal(calls,3)
+    gates[2].resolve()
+    gates[0].resolve()
+    await done(f,drafts[0].id)
+    await done(f,drafts[2].id)
+    await f.restart()
+    const a=await open(f,drafts[0].id)
+    assert.equal(a.reference,drafts[0].reference)
+    assert.equal(a.plan.book.pages[0].prompt,'插画 0')
+    assert.equal(a.target.effort,'high')
+    assert(!JSON.stringify(a).includes(config.key))
+    assert.equal(calls,3)
+    assert.equal((await f.api('home')).shelf.length,0)
+  }finally{gates.forEach(g=>g.resolve())}
+})
+
+test('分镜达到长度限制时保留原文，一次性增加输出上限只影响指定书稿',async t=>{
+  const limits=[]
+  const f=await fixture(t,async(url,key,raw)=>{
+    const body=JSON.parse(raw)
+    limits.push(body.max_output_tokens)
+    if(limits.length===1)return reply({status:'incomplete',incomplete_details:{reason:'max_output_tokens'},
+      output_text:config.key,usage:{output_tokens:8192,output_tokens_details:{reasoning_tokens:7112}}})
+    return result('小雨伞')
+  })
+  const {id:textProvider}=await f.api('configure',writer)
+  const first=sample(textProvider,'第一本')
+  first.target.effort='xhigh'
+  const second=sample(textProvider,'第二本')
+  await f.api('manuscripts/start',first)
+  const failed=await done(f,first.id)
+  assert.equal(failed.task.state,'failed')
+  assert.match(failed.error,/长度限制.*8192.*推理占 7112/)
+  assert(!failed.error.includes(config.key))
+  assert.equal(failed.text.story,first.text.story)
+  await f.api('manuscripts/start',second)
+  assert.equal((await done(f,second.id)).task.state,'ready')
+  const retry={...first,revision:failed.task.revision}
+  await assert.rejects(f.api('manuscripts/start',{...retry,retryLimit:9999999}),/上限/)
+  await f.api('manuscripts/start',{...retry,retryLimit:16384})
+  const ok=await done(f,first.id)
+  assert.equal(ok.task.state,'ready')
+  assert.equal(ok.error,undefined)
+  await f.api('manuscripts/start',{...first,revision:ok.task.revision})
+  await done(f,first.id)
+  assert.deepEqual(limits,[8192,8192,16384,8192])
+})
+
+test('文本服务未说明、内容过滤、Chat 长度中止分别提示，隐藏原始响应',async t=>{
+  const responses=[
+    {status:'incomplete',incomplete_details:{reason:config.key},output_text:config.key},
+    {status:'incomplete',incomplete_details:{reason:'content_filter'}},
+    {choices:[{finish_reason:'length',message:{content:config.key}}],usage:{completion_tokens:4096}}
+  ]
+  const f=await fixture(t,async()=>reply(responses.shift()))
+  const first=(await f.api('configure',writer)).id
+  const second=(await f.api('configure',{...writer,name:'其他服务',protocol:'chat'})).id
+  for(const [textProvider,pattern] of [[first,/未提供可识别的停止原因/],[first,/内容过滤/],[second,/长度限制.*4096/]]){
+    await assert.rejects(f.api('write',{title:'小雨伞',textProvider}),err=>pattern.test(err.message)&&!err.message.includes(config.key))
+  }
+  assert.equal(responses.length,0)
+})
+
+test('单页修改跨重启保留，过期操作拒绝，重写失败保留手稿，成功后整稿替换',async t=>{
+  let calls=0
+  const f=await fixture(t,async(url,key,body)=>{
+    if(++calls===1)return result('初稿')
+    if(calls===2)return reply({message:config.key},502)
+    assert(JSON.parse(body).input.includes('手动修改'))
+    return reply({output_text:JSON.stringify({pages:[{num:1,prompt:'全书重写'}]})})
+  })
+  const d=sample((await f.api('configure',writer)).id)
+  const {id}=await f.api('manuscripts/start',d)
+  const {plan}=await done(f,id)
+  const edit={id,revision:1,num:1,text:plan.book.pages[0].text,prompt:'手动修改'}
+  const next=await f.api('manuscripts/edit',edit)
+  await assert.rejects(f.api('manuscripts/edit',edit),/更新/)
+  await assert.rejects(f.api('manuscripts/start',{...d,revision:1}),/更新/)
+  await f.restart()
+  await f.api('manuscripts/start',{...d,revision:next.revision,rewrite:true})
+  const failed=await done(f,id)
+  assert.equal(failed.task.state,'failed')
+  assert.match(failed.error,/502/)
+  assert(!failed.error.includes(config.key))
+  assert.deepEqual(failed.plan,next.plan)
+  await f.api('manuscripts/start',{...d,revision:failed.task.revision,rewrite:true})
+  const ok=await done(f,id)
+  assert.equal(ok.plan.edits[0].prompt,'全书重写')
+  await f.api('manuscripts/remove',{id,revision:ok.task.revision})
+  assert.equal((await f.api('home')).manuscripts.length,0)
+  await assert.rejects(open(f,id),/更新/)
+  await assert.rejects(f.api('manuscripts/start',d),/更新/)
+  assert.equal(calls,3)
+})
+
+test('确认成书与关闭书稿一同提交，同一书稿重复确认不重复绘制',async t=>{
+  let paints=0
+  const f=await fixture(t,async(url)=>{
+    if(url.pathname.endsWith('/responses'))return result('一只黄雨伞')
+    paints++
+    return reply(picture)
+  })
+  const provider=(await f.api('configure',config)).id
+  const d=sample((await f.api('configure',writer)).id)
+  await f.api('manuscripts/start',d)
+  const {task,plan}=await done(f,d.id)
+  const body={...d.text,provider,draw:true,count:1,outline:plan.book.outline,manuscript:{id:d.id,revision:task.revision}}
+  assert.equal(paints,0)
+  await assert.rejects(f.api('create',{...body,count:2}),/页数/)
+  assert.equal((await open(f,d.id)).task.state,'ready')
+  const book=await f.api('create',body)
+  await f.complete(book.id)
+  assert.deepEqual(await f.api('create',body),book)
+  const home=await f.api('home')
+  assert.equal(home.shelf.length,1)
+  assert.equal(home.manuscripts.length,0)
+  assert.equal(paints,1)
+})
+
+test('清空多版时一并处理书稿关联，已结束的书稿不能重交生成',async t=>{
+  const f=await fixture(t,async()=>result('小兔捧着花'))
+  const {id:textProvider}=await f.api('configure',writer)
+  const books=[]
+  for(const title of ['花园','草坡']){
+    const d=sample(textProvider,title)
+    await f.api('manuscripts/start',d)
+    const {task,plan}=await done(f,d.id)
+    const body={...d.text,outline:plan.book.outline,manuscript:{id:d.id,revision:task.revision}}
+    const {id}=await f.api('create',body)
+    books.push(body)
+    await f.api('books/trash',{id,ids:[id]})
+  }
+  const {trash:versions}=await f.api('home')
+  await assert.rejects(f.api('books/empty-trash',{versions:versions.slice(1)}),/重新确认/)
+  assert.equal((await f.api('books/empty-trash',{versions})).count,2)
+  await f.restart()
+  const home=await f.api('home')
+  assert.deepEqual([home.shelf,home.manuscripts,home.trash],[[],[],[]])
+  for(const book of books)await assert.rejects(f.api('create',book),/先确认书稿/)
+  assert.equal(f.db.prepare('PRAGMA foreign_key_check').all().length,0)
+})
+
+test('参考图自动存入当前书稿，重启可取回，冲突与无效图片不覆盖',async t=>{
+  let calls=0
+  const f=await fixture(t,async()=>{calls++;return result('小鹿')})
+  const d=sample((await f.api('configure',writer)).id)
+  await f.api('manuscripts/start',d)
+  const {task,plan}=await done(f,d.id)
+  const data={id:d.id,revision:task.revision,reference:'data:image/png;base64,'+pixel}
+  const update=changes=>f.api('manuscripts/reference',{...data,...changes})
+  await assert.rejects(update({reference:'bad'}),/参考图/)
+  await assert.rejects(update({reference:undefined}),/参考图/)
+  const next=await update({})
+  await f.restart()
+  await assert.rejects(update({reference:null}),/更新/)
+  const saved=await open(f,d.id)
+  assert.equal(saved.reference,data.reference)
+  assert.deepEqual(saved.plan,plan)
+  await update({...next,reference:null})
+  assert.equal((await open(f,d.id)).reference,undefined)
+  assert.equal(calls,1)
+})
+
+test('意外退出留下的排队和发送记录只恢复书稿，绝不重试',async t=>{
+  let calls=0
+  const f=await fixture(t,async()=>{calls++;return result('文稿')})
+  const d=sample((await f.api('configure',writer)).id)
+  for(const state of ['running','queued']){
+    const id=randomUUID()
+    f.db.prepare('INSERT INTO manuscripts(id,title,revision,state,created,input) VALUES(?,?,?,?,?,?)')
+      .run(id,d.text.title,1,state,Date.now(),JSON.stringify(d))
+    await f.restart()
+    const record=await open(f,id)
+    assert.equal(record.task.state,'failed')
+    assert.match(record.error,state==='running'?/核对/:/尚未发送/)
+    assert.equal(record.text.story,d.text.story)
+  }
+  assert.equal(calls,0)
+})

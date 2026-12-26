@@ -8,35 +8,33 @@ export function readAuth(path){
   let data
   try{
     const stat=lstatSync(path,{throwIfNoEntry:false})
-    if(!stat)return {imageDefault:null,textDefault:null,imageProviders:[],textProviders:[]}
+    if(!stat)return {text:{default:null,providers:[]},image:{default:null,providers:[]}}
     if(!stat.isFile())throw new Notice('auth.json 必须是项目内的普通文件。')
     data=JSON.parse(readFileSync(path,'utf8'))
   }catch(e){
     if(e instanceof Notice)throw e
     throw new Notice('无法读取 auth.json，请检查文件权限和 JSON 格式。')
   }
-  if(!Array.isArray(data?.imageProviders)&&!Array.isArray(data?.textProviders))
-    throw new Notice('auth.json 需要 imageProviders 和 textProviders 列表。')
+  if(!data?.text&&!data?.image)throw new Notice('auth.json 需要 text.providers 或 image.providers。请按 auth.example.json 设置。')
   for(const kind of ['image','text']){
-    const list=kind+'Providers',field=kind+'Default'
-    if(data[list]===undefined)data[list]=[]
-    if(!Array.isArray(data[list]))throw new Notice('auth.json 的 '+list+' 必须是数组。')
+    const group=data[kind]??={default:null,providers:[]}
+    if(!Array.isArray(group.providers))throw new Notice('auth.json 的 '+kind+'.providers 必须是数组。')
     const ids=new Set()
-    for(const [i,row] of data[list].entries()){
+    for(const [i,row] of group.providers.entries()){
       const id=row?.id
       if(typeof id!=='string'||!/^[-a-zA-Z0-9_]{1,64}$/.test(id)||ids.has(id))
-        throw new Notice('auth.json '+list+' 第 '+(i+1)+' 组的 id 无效或重复。')
+        throw new Notice('auth.json '+kind+' 第 '+(i+1)+' 组的 id 无效或重复。')
       ids.add(id)
     }
-    if(data[field]===undefined)data[field]=data[list][0]?.id??null
-    if(data[field]!==null&&!ids.has(data[field]))throw new Notice('auth.json 的 '+field+' 需要填写对应列表已有的 id。')
+    if(group.default===undefined)group.default=group.providers[0]?.id??null
+    if(group.default!==null&&!ids.has(group.default))throw new Notice('auth.json 的 '+kind+'.default 需要填写已有分组 ID。')
   }
   return data
 }
 
 export function groups(auth,kind='image'){
   if(kind!=='text'&&kind!=='image')throw new Notice('请选择文本或图片分组。')
-  return auth[kind+'Providers']
+  return auth[kind].providers
 }
 
 export function connection(auth,row){
@@ -46,19 +44,23 @@ export function connection(auth,row){
 }
 export function releaseConnection(auth,ref){
   if(!ref||!auth.credentials)return
-  if(![...auth.textProviders,...auth.imageProviders].some(row=>row.credential===ref))delete auth.credentials[ref]
+  if(![...auth.text.providers,...auth.image.providers].some(row=>row.credential===ref))delete auth.credentials[ref]
 }
 
 export function textProtocol(value='responses'){
-  if(!['chat','responses'].includes(value))throw new Notice('请选择文本接口。')
+  if(!['chat','responses','deepseek'].includes(value))throw new Notice('请选择文本接口。')
   return value
 }
 export function textOptions(row){
   const effort=row.reasoningEffort??''
   const tier=row.serviceTier??''
-  if(!['','none','low','medium','high','xhigh','max'].includes(effort)||!['','fast'].includes(tier))
+  if(typeof effort!=='string'||(effort&&!/^[a-z][a-z0-9_-]{0,23}$/.test(effort))||!['','fast','priority'].includes(tier))
     throw new Notice('请检查推理强度和快速模式。')
   return {reasoningEffort:effort,serviceTier:tier}
+}
+export function imageProtocol(value='images'){
+  if(!['images','gemini'].includes(value))throw new Notice('请选择图片接口。')
+  return value
 }
 export function groupLimit(limit=20){
   if(!Number.isInteger(limit)||limit<1||limit>20)throw new Notice('分组并发上限应为 1 到 20 的整数。')
@@ -69,19 +71,20 @@ export function describeProvider(auth,kind,row,index){
   const {id,key,base}=connection(auth,row)
   const name=typeof row.name==='string'?row.name.trim():''
   const item={id,kind,name:name||'第 '+(index+1)+' 组',base:'',model:'',needsKey:true,
-    current:id===auth[kind+'Default']?1:0,shared:!!row.credential}
+    current:id===auth[kind].default?1:0,shared:!!row.credential}
   function inspect(fn){
     try{fn()}catch(e){
       if(!(e instanceof Notice))throw e
-      item.issue??='auth.json '+kind+'Providers 第 '+(index+1)+' 组 · '+e.message
+      item.issue??='auth.json '+kind+'.providers 第 '+(index+1)+' 组 · '+e.message
     }
   }
   inspect(()=>{
     item.base=serviceAddress(base)
     if(!name)item.name=new URL(item.base).hostname
   })
-  inspect(()=>{item.model=serviceModel(row.model??(kind==='image'?'gpt-image-2':undefined))})
-  if(kind==='image')inspect(()=>{item.limit=groupLimit(row.limit)})
+  inspect(()=>{item.model=serviceModel(row.model)})
+  item.discover=row.discover===true
+  if(kind==='image')inspect(()=>{item.limit=groupLimit(row.limit);item.protocol=imageProtocol(row.protocol)})
   else inspect(()=>{
     item.protocol=textProtocol(row.protocol)
     Object.assign(item,textOptions(row))

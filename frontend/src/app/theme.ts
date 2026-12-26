@@ -2,7 +2,7 @@ import type {ThemeConfig} from 'antd'
 
 export const theme:ThemeConfig={
   token:{
-    colorPrimary:'#236552',colorSuccess:'#30835c',colorInfo:'#236552',
+    colorPrimary:'#236552',colorSuccess:'#30835c',colorInfo:'#236552',colorInfoBg:'#f0f8f2',colorInfoBorder:'#d6ebdd',
     colorText:'#223f36',colorTextSecondary:'#6a776e',colorBorder:'#dce3da',
     colorBgLayout:'#f8f8f3',colorBorderSecondary:'#e5e9e1',colorError:'#b84b35',
     fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif',

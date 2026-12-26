@@ -24,6 +24,25 @@ test('同一次回复区分闲聊、建议与故事，清理重复标题，纯�
   assert.equal(parseReply(JSON.stringify({kind:'story',title,text:'**那是第一个夜晚。**\n'+content})).content,'**那是第一个夜晚。**\n'+content)
 })
 
+test('改写早先的成稿仅引用指定原文，保留历史，不使用其他轮次',async t=>{
+  const inputs=[]
+  const f=await fixture(t,async(url,key,raw)=>{
+    inputs.push(JSON.parse(raw).input)
+    return reply({output_text:JSON.stringify(inputs.length===1?story:{kind:'story',title:'小象的新帽子',text:'小象捡到了一顶红色的帽子。'})})
+  })
+  const {id:textProvider}=await f.api('configure',writer)
+  let conversation
+  for(let i=0;i<7;i++)conversation=ref((await f.api('chat',{message:'写故事',textProvider,conversation})).history)
+  const request={message:'再短一些',textProvider,conversation}
+  await assert.rejects(f.api('chat',{...request,sourceIndex:0}),/重新选择/)
+  const version=await f.api('chat',{...request,sourceIndex:1})
+  assert.equal(inputs.length,8)
+  assert(!inputs.at(-1).includes('小象'))
+  assert.deepEqual(JSON.parse(inputs.at(-1).split('\n').at(-1)),{title,story:content,instruction:request.message})
+  assert.equal(version.history.active.messages[1].content,content)
+  assert.equal(version.history.active.messages.length,16)
+})
+
 test('聊天按日归档，重启后续聊可见标题，分组隔离，旧标签页不能覆盖或重发',async t=>{
   const calls=[]
   const f=await fixture(t,async(url,key,body)=>{
@@ -128,7 +147,7 @@ test('上下文按完整问答截取，长故事也不会单独发出孤立回�
   assert.deepEqual(JSON.parse(chatPrompt(rows,'接着').split('\n').at(-1)),[{role:'user',content:'接着'}])
 })
 
-test('插画开头、读者与分镜贯穿本机预览、AI 分页、调整画风和保存，改名无需再请求',async t=>{
+test('插画要求和年龄交给模型，生成、改名、保存时保留返回的完整提示词',async t=>{
   const calls=[]
   const f=await fixture(t,async(url,key,body)=>{
     calls.push(JSON.parse(body).input)
@@ -137,24 +156,21 @@ test('插画开头、读者与分镜贯穿本机预览、AI 分页、调整画�
   const {id:textProvider}=await f.api('configure',writer)
   const prefix='从狐狸的视角看世界。'
   const input={story:'小鹿走进月光里。',prefix,audience:3,style:1,textProvider}
-  const original=await f.api('plan',{story:'小鸟飞过山谷。\n\n它问道：“你是谁？”'})
-  assert.match(original.pages[0].prompt,/动作/)
-  assert.match(original.pages[1].prompt,/对话/)
-  assert(!original.pages[0].prompt.includes('四五岁'))
-  assert((await f.api('plan',input)).pages[0].prompt.startsWith(prefix))
+  await assert.rejects(f.api('plan',input),/AI 写提示词/)
   await assert.rejects(f.api('plan-ai',{...input,prefix:'甲'.repeat(301)}),/300/)
   await assert.rejects(f.api('plan-ai',{...input,audience:100}),/读者/)
   assert.equal(calls.length,0)
   await f.api('write',{title,textProvider,audience:3})
-  assert.match(calls[0],/7–9/)
+  assert.match(calls[0],/6 岁/)
   assert.deepEqual((await f.api('chats',{})).days,[])
   const preview=await f.api('plan-ai',input)
   assert(calls[1].includes(prefix))
-  const changes={...input,outline:preview.outline,title:'改了书名',style:2,prefix:'从月亮上俯视。'}
+  assert.match(calls[1],/6 岁/)
+  assert.match(calls[1],/温柔水彩/)
+  const changes={...input,outline:preview.outline,title:'改了书名'}
   const adjusted=await f.api('plan',changes)
   assert.equal(adjusted.title,changes.title)
-  assert(adjusted.pages[0].prompt.startsWith(changes.prefix))
-  assert.match(adjusted.pages[0].prompt,/7–9.*\n.*蜡笔/)
+  assert.equal(adjusted.pages[0].prompt,'一只小鹿走进月光里。')
   const {id}=await f.api('create',changes)
   const book=await f.complete(id)
   assert.equal(book.pages[0].prompt,adjusted.pages[0].prompt)
@@ -170,6 +186,31 @@ test('制作页草稿保留标题、正文与已有画风，刷新可还原，�
   a.importStory(title,content)
   const {draft,clearDraft}=await import('../frontend/src/features/draft.ts?reload')
   assert.deepEqual(draft.text,{title,story:content,style:2})
+  assert.equal(draft.plan,undefined)
   clearDraft()
   assert.equal(data.size,0)
+})
+
+test('刷新仅恢复匹配的分镜和手改稿，改正文、设定或画幅后不能沿用旧提示词',async t=>{
+  const data=new Map()
+  globalThis.sessionStorage={getItem:key=>data.get(key),setItem:(key,value)=>data.set(key,value)}
+  t.after(()=>{delete globalThis.sessionStorage})
+  const editor=await import('../frontend/src/features/draft.ts?editing')
+  editor.importStory(title,content,2)
+  const input=editor.draft.text,size='1536x1024'
+  const page={num:1,text:content,prompt:'AI 分镜原稿'}
+  const book={title,outline:{pages:[{end:1,prompt:page.prompt}]},pages:[page]}
+  editor.draft.plan={input,size,book,edits:[{...page,prompt:'手改的分镜'}]}
+  editor.rememberDraft()
+  const {draft,currentPreview,importStory}=await import('../frontend/src/features/draft.ts?review')
+  const {plan,text}=draft
+  for(const change of [{story:'其他故事'},{audience:3},{style:2},{layout:'float'},{prefix:'月光'},{cast:'小象'},{freedom:'creative'}]){
+    assert.equal(currentPreview(plan,{...text,...change},size),undefined)
+  }
+  assert.equal(currentPreview(plan,text,'1024x1024'),undefined)
+  assert.equal(currentPreview(plan,text,size).pages[0].prompt,'手改的分镜')
+  assert.equal(currentPreview(plan,{...text,title:'新书名'},size).title,'新书名')
+  assert.equal(plan.book.pages[0].prompt,'AI 分镜原稿')
+  importStory('另一篇故事','小月亮，晚安。')
+  assert.equal(draft.plan,undefined)
 })

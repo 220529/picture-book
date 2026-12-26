@@ -31,14 +31,14 @@ function get(path, res, api) {
     return res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(content)
   }
   const name = path === '/' ? 'index.html' : path.slice(1)
-  if (['index.html', 'logo.svg', 'story-hill.svg'].includes(name) || /^assets\/[\w.-]+\.(css|js|svg)$/.test(name)) {
+  if (['index.html', 'logo.svg', 'story-hill.svg'].includes(name) || /^assets\/[\w.-]+\.(css|js|svg|webp)$/.test(name)) {
     return staticFile(res, new URL('../../frontend/dist/' + name, import.meta.url), name.split('.').pop())
   }
   return json(res, {error: '找不到内容'}, 404)
 }
 
 async function readBody(req) {
-  const limit = req.url === '/api/test' ? 5700000 : ['/api/create','/api/plan'].includes(req.url) ? 100000 : 40000
+  const limit = ['/api/test','/api/create','/api/manuscripts/start','/api/manuscripts/reference','/api/manuscripts/adopt'].includes(req.url) ? 6400000 : ['/api/plan','/api/rewrite','/api/plan-ai'].includes(req.url) ? 650000 : 40000
   let raw = ''
   req.setEncoding('utf8')
   for await (const chunk of req) {
@@ -50,13 +50,14 @@ async function readBody(req) {
 
 export function createHttpServer(api) {
   return createServer(async (req, res) => {
-    const host = '127.0.0.1:' + req.socket.localPort
-    const headers = req.headers
+    const { headers } = req
+    const host = headers.host
+    const local = ['127.0.0.1','localhost'].some(name => host === name + ':' + req.socket.localPort)
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
-    if (headers.host !== host || (headers['sec-fetch-site'] === 'cross-site' && headers['sec-fetch-mode'] !== 'navigate')) {
+    if (!local || (headers['sec-fetch-site'] === 'cross-site' && headers['sec-fetch-mode'] !== 'navigate')) {
       return json(res, {error: '仅限本机'}, 403)
     }
     try {

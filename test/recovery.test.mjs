@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { readFile, writeFile, rename, mkdir, rmdir } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { Library } from '../backend/library.mjs'
-import { config, fixture, picture, pixel, reply, story } from './fixture.mjs'
+import { config, fixture, picture, pixel, reply, story, reviewed } from './fixture.mjs'
 
 function interrupt(phase, count) {
   return root => {
@@ -124,7 +124,7 @@ test('重画遇到 502，保留原图，不受分组删除和重启影响，可�
   let calls = 0
   const f = await fixture(t,async()=>++calls===1?reply(picture):reply({error:config.key},502))
   const {id:provider} = await f.api('configure',config)
-  const {id} = await f.api('create',{story:'小花开了。',draw:true,count:1,provider})
+  const {id} = await f.api('create',{...reviewed('小花开了。'),draw:true,count:1,provider})
   const old = (await f.complete(id)).pages[0]
   await f.api('draw',{id,page:1,model:'other-image'})
   const page = (await f.complete(id)).pages[0]
@@ -168,19 +168,11 @@ test('离线文件写入失败时保留已提交的图片，可单独修复导�
   assert.equal(calls,1)
 })
 
-test('旧版书库按原编号升级，重复打开不接管正在运行的任务', async t => {
-  const f = await fixture(t,()=>assert.fail(),root=>{
-    const db = new DatabaseSync(join(root,'books.sqlite'))
-    db.exec(`CREATE TABLE books(id TEXT PRIMARY KEY,title TEXT,source TEXT,style TEXT,cast TEXT,created TEXT);
-      CREATE TABLE pages(book TEXT,num INTEGER,text TEXT,prompt TEXT,image TEXT,model TEXT,error TEXT,PRIMARY KEY(book,num));
-      INSERT INTO books VALUES('11111111-2222-3333-4444-555555555555','老书','原文','水彩','','2026-01-01');
-      INSERT INTO pages VALUES('11111111-2222-3333-4444-555555555555',1,'原文','示例',NULL,NULL,NULL);
-      PRAGMA user_version=3;`)
-    db.close()
-  })
-  const id='11111111-2222-3333-4444-555555555555'
-  assert.equal(f.db.prepare('PRAGMA user_version').get().user_version,4)
-  assert.equal((await f.complete(id)).pages[0].prompt,'示例')
+test('新建书库只允许一个写入实例，重复打开不接管任务', async t => {
+  const f = await fixture(t,()=>assert.fail())
+  const {id}=await f.api('create',story)
+  assert.equal(f.db.prepare('PRAGMA user_version').get().user_version,5)
+  assert.equal((await f.complete(id)).source,story.story)
   assert.throws(()=>new Library(f.root),/正在使用/)
   assert.equal((await f.api('book/'+id)).task,undefined)
   assert.equal((await f.api('home')).shelf.length,1)
@@ -219,7 +211,7 @@ test('图片落盘后 SQLite 更新失败，禁止重复生图，重开书库后
   const {id:provider} = await f.api('configure',config)
   f.db.exec(`CREATE TEMP TRIGGER block_image BEFORE UPDATE OF image ON pages
     BEGIN SELECT RAISE(ABORT,'fixture only'); END`)
-  const {id} = await f.api('create',{story:'小花开了。',draw:true,count:1,provider})
+  const {id} = await f.api('create',{...reviewed('小花开了。'),draw:true,count:1,provider})
   assert.equal((await f.complete(id)).pages[0].image,null)
   const {task} = await f.api('book/'+id)
   assert.equal(task.finished,null)
@@ -242,7 +234,7 @@ test('网络中断后手动重发仍在排队，停止这次排队不会解除�
     return reply(picture)
   })
   const {id:provider} = await f.api('configure',{...config,limit:1})
-  const make = () => f.api('create',{story:'小花开了。',provider,count:1,draw:true})
+  const make = () => f.api('create',{...reviewed('小花开了。'),provider,count:1,draw:true})
   const {id} = await make()
   await f.complete(id)
   const {reviews} = await f.api('book/'+id)

@@ -1,10 +1,42 @@
 import {useEffect,useRef,useState} from 'react'
-import {Alert,App,Button,Card,Progress,Space,Spin,Tag} from 'antd'
-import {ReadOutlined,PauseCircleOutlined,PictureOutlined} from '@ant-design/icons'
-import {api,reason,imageUrl,transferText,type Home,type Detail,type Drawing} from '../api'
+import {Alert,App,Button,Card,Progress,Space,Spin,Tag,Checkbox,Popover,Descriptions} from 'antd'
+import {InfoCircleOutlined,ReadOutlined,PauseCircleOutlined,PictureOutlined} from '@ant-design/icons'
+import {api,reason,imageUrl,transferText,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
+import {StoryExport} from './StoryExport'
+import {Editions} from './Editions'
+import {PageEditor} from './PageEditor'
 import {initialDrawing,drawIssue} from '../shared/options'
-import {DrawingControls,confirmDraw} from '../shared/Controls'
+import {UsageInfo} from '../shared/UsageInfo'
+import {DrawingControls} from '../shared/Controls'
 import {Picture} from '../shared/Picture'
+
+function Info({info,url}:{info:ImageInfo;url:string}){
+  const [dimensions,set]=useState('')
+  function measure(open:boolean){
+    if(!open||dimensions)return
+    const img=new Image()
+    img.onerror=()=>set('图片无法读取')
+    img.onload=()=>set(img.naturalWidth+' × '+img.naturalHeight)
+    img.src=url
+  }
+  return <Popover trigger={['hover','click','focus']} onOpenChange={measure} content={
+    <Descriptions size="small" column={1}
+      style={{width:'min(320px, calc(100vw - 56px))',maxHeight:'max(120px, calc(50dvh - 52px))',overflowY:'auto'}}
+      styles={{label:{whiteSpace:'nowrap',flexShrink:0},content:{minWidth:0,overflowWrap:'anywhere'}}}
+      items={[
+      {key:'time',label:'生成时间',children:new Date(info.finished).toLocaleString('zh-CN')},
+      {key:'provider',label:'服务地址',children:info.origin},
+      {key:'model',label:'请求模型',children:info.model},
+      {key:'size',label:'请求画幅',children:info.size&&info.size!=='auto'?info.size.replace('x',' × '):'服务默认'},
+      {key:'quality',label:'请求画质',children:info.quality&&info.quality!=='auto'?info.quality:'服务默认'},
+      {key:'pixels',label:'实际尺寸',children:dimensions||'读取中'},
+      {key:'bytes',label:'文件大小',children:info.bytes?(info.bytes/1024).toFixed(1)+' KB':'未知'},
+      {key:'elapsed',label:'本次耗时',children:((info.finished-info.started)/1000).toFixed(1)+' 秒'},
+      {key:'count',label:'已重画',children:(info.versions-1)+' 次'}
+    ]}/>}>
+      <Button size="small" type="text" aria-label="查看生成信息" icon={<InfoCircleOutlined/>}/>
+  </Popover>
+}
 
 export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>void}){
   const {message,modal}=App.useApp()
@@ -12,6 +44,8 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const [drawing,setDrawing]=useState<Drawing>()
   const [error,setError]=useState('')
   const [refreshId,reload]=useState(0)
+  const [editing,edit]=useState<Page>()
+  const [useRefImage,setUseRefImage]=useState(true)
   const [busy,setBusy]=useState(false)
   const pending=useRef(Promise.resolve())
   const wasRunning=useRef(false)
@@ -21,10 +55,10 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       try{
         const result=await api<Detail>('book/'+id)
         if(disposed)return
-        if(!Array.isArray(result.reviews))throw Error('请在任务结束后重启本机服务，加载绘制记录。')
+        if(!Array.isArray(result.reviews)||!Array.isArray(result.editions))throw Error('请在任务结束后重启本机服务，加载绘制记录。')
         setDetail(result)
         setError('')
-        setDrawing(old=>old??initialDrawing(data,result.drawing,Number(localStorage.getItem('drawConcurrency'))))
+        setDrawing(old=>old??initialDrawing(data,result.drawing))
         if(result.progress)timer=setTimeout(load,2000)
         else if(wasRunning.current||data.jobs.some(j=>j.id===id))refresh()
         wasRunning.current=!!result.progress
@@ -40,6 +74,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   if(error)return <Alert type="error" title={error} action={<Button onClick={()=>reload(i=>i+1)}>重试</Button>}/>
   if(!detail||!drawing)return <Spin/>
   const {book,progress,task,exportPending}=detail
+  const useReference=useRefImage&&detail.hasReference
   const reviews=new Map(detail.reviews.map(r=>[r.num,r]))
   const ready=book.pages.filter(p=>p.image).length
   const left=book.pages.length-ready
@@ -56,18 +91,25 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     if(drawIssue(data.imageProviders.find(p=>p.id===value.provider),value,data.drawLimits.max))return
     pending.current=pending.current.then(()=>api('drawing',{id,...value})).catch(e=>{message.error(reason(e))})
   }
-  async function run(action:'draw'|'stop'|'keep'|'export',page?:number){
+  async function run(action:'draw'|'stop'|'keep'|'export',page?:number,redrawAll=false){
     if(!drawing||busy)return
     const reviewJob=page?reviews.get(page)?.job:undefined
     let submitted=false
     try{
-      if(action==='draw'&&!await confirmDraw(modal,data,drawing,book.title,page?1:drawable,reviewJob?page:undefined))return
+      if(action==='draw'){
+        const issue=drawIssue(data.imageProviders.find(p=>p.id===drawing.provider),drawing,data.drawLimits.max)
+        if(issue)throw Error(issue)
+        if(redrawAll&&!await modal.confirm({title:'重画《'+book.title+'》全部 '+book.pages.length+' 页？',
+          content:'成功的页面将逐页替换，失败页保留原图。',okText:'确认整本重画',cancelText:'取消'}))return
+        if(reviewJob&&!await modal.confirm({title:'重新发送第 '+page+' 页？',
+          content:'上次结果不明，请先核对这页是否已经生成。',okText:'已核对，重发',cancelText:'取消'}))return
+      }
       if(action==='stop'&&!await modal.confirm({title:'停止这本书的绘制？',content:'其他绘本不受影响，已发出的请求可能仍在处理。',okText:'停止本书',cancelText:'继续绘制'}))return
       if(action==='keep'&&!await modal.confirm({title:'保留第 '+page+' 页原图？',content:'关闭这条提醒，不再发送请求。',okText:'保留原图',cancelText:'取消'}))return
       setBusy(true)
       submitted=true
       await pending.current
-      await api(action,action==='draw'?{id,page,reviewJob,after:task?.id??0,...drawing}:{id,page,reviewJob})
+      await api(action,action==='draw'?{id,page,reviewJob,useReference,redrawAll,count:book.pages.length,after:task?.id??0,...drawing}:{id,page,reviewJob})
     }catch(e){message.error(reason(e))}finally{
       setBusy(false)
       if(submitted){
@@ -77,9 +119,14 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     }
   }
   return <>
-    <div className="row heading"><div><h1>{book.title}</h1><p>{book.style.split('，')[0]} · {ready} / {book.pages.length} 页已配图</p></div>
-      <Button type="primary" icon={<ReadOutlined/>} href={'/books/'+id+'/index.html'}>{left?'预览绘本':'开始阅读'}</Button></div>
+    <div className="row heading"><div><h1>{book.title}</h1><p>{book.style.split('，')[0]} · {data.audiences[book.audience]} · {ready} / {book.pages.length} 页已配图 · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
+      <Space wrap>
+        {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
+        <Button type="primary" icon={<ReadOutlined/>} href={'/books/'+id+'/index.html'}>{left?'预览绘本':'开始阅读'}</Button>
+      </Space></div>
     <Card className="book-tools">
+      <Editions data={data} detail={detail} busy={busy} refresh={refresh}
+        canRedraw={!disabled&&ready>0&&!reviews.size} redraw={()=>run('draw',undefined,true)}/>
       {needsRestart&&<Alert type="error" showIcon title="上次绘制未能写入书库，请检查本地存储并重启服务。恢复前请勿重画。"/>}
       {exportPending&&<Alert type="warning" showIcon title="离线文件尚未更新，请检查本机目录和可用空间。"
         action={<Button disabled={!!progress||busy} onClick={()=>run('export')}>重新导出</Button>}/>}
@@ -93,23 +140,27 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
             <span>{active.size} 页正在绘制 · {progress.waiting} 页待画</span></Space>
           <Button icon={<PauseCircleOutlined/>} loading={busy} onClick={()=>run('stop')}>停止本书</Button>
         </div>
-        <Progress percent={Math.round(100*ready/book.pages.length)}/>
+        {task&&<Progress percent={Math.round(100*task.pages.filter(p=>p.state==='saved').length/task.pages.length)}/>}
         {progress.paused&&<Alert type="warning" title="已暂停本书的新请求，等待其他在绘页面完成。"/>}
       </>:<>
         {interrupted&&!!waiting.length&&<Alert type="info" showIcon
           title={redraw?'第 '+redraw.num+' 页的重画请求未发送。原图已保留，可单独重画。':interrupted+'，还有 '+waiting.length+' 页未发送。'}/>}
-        <DrawingControls data={data} value={drawing} onChange={update}/>
-        <div className="row"><p className="hint">分组、模型和并发数按本书保存，切换后只影响接下来的配图。</p>
+        <DrawingControls data={data} count={drawable||book.pages.length} value={drawing} onChange={update}/>
+        {detail.hasReference&&<Checkbox checked={useRefImage} onChange={e=>setUseRefImage(e.target.checked)}>绘制时附上这本书的角色参考图</Checkbox>}
+        <div className="row"><p className="hint">分组、模型和并发数按本书保存，切换后只影响接下来的配图。
+          <UsageInfo>绘制和重画会将对应页面的提示词{useReference&&detail.hasReference?'及角色参考图':''}交给所选图片服务。</UsageInfo></p>
           {!!drawable&&<Button type="primary" loading={busy} disabled={disabled} onClick={()=>run('draw')}>{reviews.size?'跳过待核对页，绘制':'绘制剩余'} {drawable} 页</Button>}</div>
       </>}
     </Card>
     {book.pages.map(p=>{
+      const info=detail.imageDetails.find(m=>m.num===p.num)
       const transfer=active.get(p.num)
       const review=reviews.get(p.num)
       return <Card className="page-card" key={p.num}>
         {p.image?<Picture src={imageUrl(id,p.image)} alt={'第 '+p.num+' 页插画'}/>:<div className="cover">{transfer?<Spin/>:<PictureOutlined/>}</div>}
-        <div><div className="row"><strong>第 {p.num} 页</strong>
+        <div><div className="row"><strong>第 {p.num} 页 {info&&p.image&&<Info key={p.image} info={info} url={imageUrl(id,p.image)}/>}</strong>
           <Space wrap>
+            <Button size="small" disabled={!!progress||busy||needsRestart} onClick={()=>edit(p)}>编辑本页</Button>
             {review&&p.image&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}
             <Button size="small" type="link" disabled={disabled} onClick={()=>run('draw',p.num)}>{review?'核对后重发':p.image?'重画本页':'画这一页'}</Button>
           </Space></div>
@@ -121,6 +172,12 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
           <details><summary>插画提示词（给 AI 的画面说明）</summary><p>{p.prompt}</p></details>
         </div></Card>
     })}
-    <p className="hint">原文和插图保存在 data/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>
+    {editing&&<PageEditor page={editing} cast={book.cast} data={data} pages={book.pages}
+      style={book.style} size={drawing?.size} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
+      save={async({num,text,prompt,question})=>{
+        await api('edit',{id,page:num,text,prompt,question,before:editing})
+        reload(i=>i+1)
+      }}/>}
+    <p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>
   </>
 }
