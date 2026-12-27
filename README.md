@@ -123,6 +123,8 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 [线上版架构图](线上版架构图.md) · [详细设计、登录权限与部署预算](线上版架构与安全设计.md)
 
+**线上版处于原型阶段，重构已暂停。** [online/](online/) 保存了直接使用 Fastify 的后端原型和 PostgreSQL 建表脚本。NestJS 仍在选型阶段。根目录的 `npm start` 继续启动本机版。验证范围和后续顺序见[线上版进度](线上版架构与安全设计.md#实现与验证状态)。
+
 前后端在同一个 pnpm 工作区。前端使用 React 19、TypeScript、Vite 和 Ant Design 6。后端由 Node.js 24 直接运行，使用 TypeScript 编写路由表、业务服务和绘制队列，使用 JavaScript ES 模块处理 HTTP、SQLite、模型协议和文件读写。日常使用只需 `npm start`。开发时可以在仓库根目录分别启动两个终端，已运行 `npm start` 时可复用其后端。
 
 - `npm run dev:backend` 启动 Node.js 接口服务，端口 47821。后端改动需手动重启，避免保存代码时打断绘制。
