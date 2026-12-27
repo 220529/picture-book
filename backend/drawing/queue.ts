@@ -20,23 +20,38 @@ type Job = {
   batch?: { end: number; timer?: ReturnType<typeof setTimeout> }
   pages: Page[]
   active: ActivePage[]
+  scenes?: SceneReferences
   paused: boolean
   controller: AbortController
 }
+type SceneReferences={sources:Map<number,number>;load:(num:number)=>string|undefined}
 type Preview = Connection & { prompt: string; limit?: number; reference?: string }
 type ImageClient = Pick<ReturnType<typeof createImageClient>, 'generate' | 'trial'>
 
 type PageStore = Pick<DrawingStore, 'dispatch' | 'pause' | 'write' | 'fail' | 'finish'>
 
+// 页码升序入队，首图一定在同一机位的后续页前。等待时允许本批其他机位先画。
+function readyIndex(job:Job){
+  if(!job.scenes)return 0
+  const n=job.batch?job.batch.end-job.done-job.active.length:job.pages.length
+  for(let i=0;i<n;i++){
+    const first=job.scenes.sources.get(job.pages[i]!.num)
+    if(!first||!job.active.some(page=>page.num===first))return i
+  }
+  return -1
+}
+
 // 同时满足单书、分组和全局约束。相同占用时按 Map 顺序轮转。
 function selectJob(jobs: Iterable<Job>, groups: Map<string, number>) {
-  let next: Job | undefined
+  let next: {job:Job;index:number} | undefined
   for (const job of jobs) {
     if (job.paused || !job.pages.length || job.active.length >= job.concurrency) continue
     // 同批内按可用名额补位。必须等本批全部落盘并经过间隔后，才放行下一批。
     if (job.batch && job.done + job.active.length >= job.batch.end) continue
     if ((groups.get(job.provider.id) ?? 0) >= job.provider.limit) continue
-    if (!next || job.active.length < next.active.length) next = job
+    if(next&&job.active.length>=next.job.active.length)continue
+    const index=readyIndex(job)
+    if(index>=0)next={job,index}
   }
   return next
 }
@@ -84,11 +99,11 @@ export class DrawQueue {
     else close()
   }
 
-  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[], automatic = true) {
+  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[], automatic = true, scenes?:SceneReferences) {
     this.assertIdle(id)
     if (!pages.length) throw new Notice('没有待画页面。')
     this.jobs.set(id, {
-      id, task, provider, concurrency, total: pages.length, done: 0, pages: [...pages], active: [], paused: false, controller: new AbortController(),
+      id, task, provider, concurrency, total: pages.length, done: 0, pages: [...pages], scenes, active: [], paused: false, controller: new AbortController(),
       batch: automatic && pages.length > drawLimits.max ? { end: drawLimits.max } : undefined,
     })
     this.pump()
@@ -136,16 +151,17 @@ export class DrawQueue {
   private pump() {
     const { total, groups } = this.capacity()
     for (let count = total; count < drawLimits.total;) {
-      const job = selectJob(this.jobs.values(), groups)
-      const page = job?.pages.shift()
-      if (!job || !page) break
+      const selected = selectJob(this.jobs.values(), groups)
+      if (!selected) break
+      const {job,index}=selected
+      const page=job.pages.splice(index,1)[0]!
       let token: string
       try {
         token = this.pages.dispatch(job.task, page.num)
       } catch {
         // 未能提交发送记录，绝不联网，也不占用别的绘本的名额。
         job.paused = true
-        job.pages.unshift(page)
+        job.pages.splice(index,0,page)
         if (!job.active.length) this.finish(job)
         console.error('绘制记录写入失败，已暂停本书。请检查本地存储。')
         continue
@@ -164,7 +180,10 @@ export class DrawQueue {
     const progress: ActivePage = { num: page.num, started: Date.now(), bytes: 0 }
     active.push(progress)
     try {
-      const image = await this.images.generate({ ...provider, prompt: page.prompt }, controller,
+      const source=job.scenes?.sources.get(page.num)
+      const reference=source&&job.scenes?.load(source)
+      const input=reference?{...provider,reference,prompt:page.prompt+'\n附图是同一场景的较早画面。沿用机位、地平线、固定地标和主体造型。按本页状态更新道具、角色和动作，去掉本页未出现的对象。'}:{...provider,prompt:page.prompt}
+      const image = await this.images.generate(input, controller,
         ({ first, bytes }: Download) => Object.assign(progress, { first, bytes }))
       if (!this.pages.write(task, id, page.num, image, token)) job.paused = true
       else job.done++

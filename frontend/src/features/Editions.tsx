@@ -1,8 +1,8 @@
 import {useState,type ReactNode} from 'react'
-import {Alert,App,Button,ConfigProvider,Dropdown,Modal,Select,Space} from 'antd'
-import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined} from '@ant-design/icons'
+import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space} from 'antd'
+import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined,PictureOutlined} from '@ant-design/icons'
 import {api,reason,type Detail,type Home} from '../api'
-import {TextControls,StyleSelect} from '../shared/Controls'
+import {Field,TextControls,StyleSelect} from '../shared/Controls'
 import {UsageInfo} from '../shared/UsageInfo'
 import {textChoice,rememberText,newDrawing} from '../shared/catalog'
 import {SettingEditor} from './SettingEditor'
@@ -20,7 +20,9 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
   const styles=data.styles.map((style,value)=>({value,label:style.split('，')[0],disabled:style===book.style}))
   const [style,setStyle]=useState(()=>styles.find(o=>!o.disabled)?.value??0)
   const [setting,adjust]=useState(false)
-  const [open,show]=useState(false)
+  const [open,show]=useState<'style'|'design'>()
+  const [design,describe]=useState('')
+  const fresh=open==='design'
   const [working,setWorking]=useState(false)
   const [error,fail]=useState('')
   const options=editionOptions(editions)
@@ -61,14 +63,14 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
     }catch(e){message.error(reason(e));setWorking(false)}
   }
   async function restyle(){
-    if(!choice.textModel||!textGroup||working)return
+    if(!choice.textModel||!textGroup||working||!open)return
     setWorking(true)
     fail('')
     try{
       rememberText('plan',choice)
-      const {id}=await api<{id:string}>('books/restyle',{id:book.id,style,...choice})
+      const {id}=await api<{id:string}>('books/restyle',{id:book.id,...(fresh?{design:design.trim()}:{style}),...choice})
       message.success('新版草稿已保存，请检查提示词后再绘制。')
-      show(false)
+      show(undefined)
       if(location.hash==='#book/'+book.id)location.hash='book/'+id
       refresh()
     }catch(e){fail(reason(e))}
@@ -80,9 +82,10 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         onChange={id=>{location.hash='book/'+id}}/>:<strong>书页管理</strong>}
       <Space wrap>
         {controls}
-        <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show(true)}}>换画风做新版</Button>
+        <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show('style')}}>换画风做新版</Button>
         <Dropdown trigger={['click']} disabled={blocked} menu={{items:[
           {key:'setting',label:'统一画面设定',icon:<SkinOutlined/>},
+          {key:'design',label:'重新设计插画',icon:<PictureOutlined/>},
           {key:'copy',label:book.original?'复制共读稿重新分镜':'复制全文重新分镜',icon:<CopyOutlined/>},
           ...(book.original?[{key:'original',label:'复制原文重新分镜',icon:<CopyOutlined/>}]:[]),
           {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined/>},
@@ -92,6 +95,7 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         ],onClick:({key})=>{
           if(key==='copy'||key==='original')void repaginate(key==='original')
           else if(key==='setting')adjust(true)
+          else if(key==='design'){fail('');show('design')}
           else if(key==='redraw')redraw()
           else if(key==='remove'||key==='all')void remove(key==='all')
         }}}>
@@ -105,16 +109,24 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
       message.success('全书提示词已更新，已有插画已保留。')
       refresh()
     }}/>}
-    {open&&<Modal open title={'为《'+book.title+'》换画风'} width={640}
-      mask={{closable:false}} closable={!working} onCancel={()=>{if(!working)show(false)}} cancelText="取消"
+    {open&&<Modal open title={'为《'+book.title+'》'+(fresh?'重新设计插画':'换画风')} width={640}
+      mask={{closable:false}} closable={!working} onCancel={()=>{if(!working)show(undefined)}} cancelText="取消"
       okText="AI 写提示词并存为新版" onOk={restyle} okButtonProps={{disabled:!textGroup||!choice.textModel}}
       confirmLoading={working} cancelButtonProps={{disabled:working}}>
       <ConfigProvider componentDisabled={working}>
-        <p className="hint">保留原版和全部 {book.pages.length} 页的文字、角色设定与分页。新版使用独立插图，不附带旧版参考图。</p>
-        <StyleSelect styles={data.styles} value={style} onChange={setStyle} exclude={book.style}/>
+        {fresh?<>
+          <p style={{marginBottom:14}}>保留原书。新版沿用 {book.pages.length} 幅画的分页、正文与画风，重新设计角色和场景。</p>
+          <Field label="画面要求（选填）" hint="故事背景不明确时，默认采用国内孩子熟悉的形象和环境。有鲜明文化背景的故事会沿用原作风格。">
+            <Input.TextArea aria-label="画面要求" autoSize={{minRows:2,maxRows:5}} maxLength={500} value={design} onChange={e=>describe(e.target.value)}
+              placeholder="例如，主角是白色小兔。用蜿蜒的小路衬托远处的目标。"/>
+          </Field>
+        </>:<>
+          <p className="hint">保留原版和全部 {book.pages.length} 页的文字、角色设定与分页。新版使用独立插图，不附带旧版参考图。</p>
+          <StyleSelect styles={data.styles} value={style} onChange={setStyle} exclude={book.style}/>
+        </>}
         {data.textProviders.length?<TextControls data={data} value={choice} onChange={select}/>:<a href="#settings/text">请先配置文本模型</a>}
         <div className="hint">新版先保存为草稿，检查提示词后再决定是否绘制。
-          <UsageInfo>将原文、角色设定与旧提示词发送到所选文本服务，为新画风重写提示词。</UsageInfo>
+          <UsageInfo>{fresh?'把书名、逐页正文和画面要求发送给所选文本服务。旧角色表、旧提示词和图片不会发送。':'将原文、角色设定与旧提示词发送到所选文本服务，为新画风重写提示词。'}</UsageInfo>
         </div>
         {error&&<Alert type="error" showIcon title={error}/>}
       </ConfigProvider>

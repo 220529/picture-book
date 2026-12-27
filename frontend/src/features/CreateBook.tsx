@@ -10,6 +10,7 @@ import {storyNeedsReview} from '../../../shared/storyReview'
 import {Pages,PromptInfo} from '../shared/Pages'
 import {PlanInfo,StoryReview,Storyline} from './StoryReview'
 import {UsageInfo} from '../shared/UsageInfo'
+import {SceneReference} from '../shared/SceneReference'
 import {drawIssue} from '../shared/options'
 import {cacheKey,createBook,openManuscript,type PageTrial,type Stored} from './manuscript'
 import {TrialStatus} from '../shared/TrialStatus'
@@ -69,6 +70,7 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
 function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:(draft:Stored)=>void}){
   const {message,modal}=App.useApp()
   const [setting,adjust]=useState(false)
+  const [useScenes,sceneMode]=useState(false)
   const [advanced,setAdvanced]=useState(false)
   const status=saved&&data.manuscripts.find(t=>t.id===saved.task.id)
   const working=saved&&inProgress(saved.task)?(status&&inProgress(status)?status:saved.task):undefined
@@ -284,7 +286,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     try{
       if(changed)throw Error('请恢复试画时的绘图设置或取消采用。')
       setSaving(true)
-      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref})
+      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref,useScenes})
       if(selection)rememberDrawing(selection)
       const current=text===draft.text
       if(current&&!saved)clearDraft()
@@ -314,7 +316,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         {adopted.length<preview.pages.length&&<UsageInfo>
           由「{imageGroup?.name}」的 {drawing.model} 绘制 {preview.pages.length-adopted.length} 页。已采用的试画直接复用。
           {preview.pages.length-adopted.length>data.drawLimits.max&&'提交一次即可，系统会自动续画剩余页面。'}
-          {reference?'绘制时会附上角色参考图。':''}
+          {useScenes?'相同场景会优先附上该视角的第一幅插画。':reference?'绘制时会附上角色参考图。':''}
         </UsageInfo>}
         </>}
       </Space>
@@ -438,6 +440,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         <Space wrap>
           <Storyline book={preview} spread={spread}/>
           {ref&&<Button size="small" onClick={()=>adjust(true)}>统一画面设定</Button>}
+          <SceneReference pages={preview.pages} checked={useScenes} change={sceneMode} spread={spread}/>
           <PlanInfo book={preview} from={plan.from} providers={data.textProviders}/>
           {(preview.cast||preview.setting)&&<Popover title="人物与场景" content={<div className="prompt-info">
             {preview.setting&&settingFields.map(({key,label})=><p key={key}><strong>{label}　</strong>{preview.setting![key]}</p>)}

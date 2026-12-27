@@ -93,7 +93,7 @@ export function testPrompt(input){
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1500)throw new Notice('请填写 1 到 1500 个字符的试画内容。')
   const art=illustration(input)
   const {style,guide,prefix,intent,frame,layout}=art
-  return [prefix,cast.trim()&&'只采用本场景登场角色的外观设定。'+cast.trim(),intent,arrangement(layoutFor(layout,prompt),art),guide,frame+'无字绘本插画。'+style+'。'+
+  return ['画面背景不明确时优先采用国内儿童熟悉的生活环境和动植物形象。保留正文、参考图和用户指定的特殊文化背景与角色特征。',prefix,cast.trim()&&'只采用本场景登场角色的外观设定。'+cast.trim(),intent,arrangement(layoutFor(layout,prompt),art),guide,frame+'无字绘本插画。'+style+'。'+
     (reference?'参考上传图片中角色的外观，按新场景安排姿势、视线和背景。':'')+prompt.trim()].filter(Boolean).join('\n')
 }
 

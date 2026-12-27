@@ -13,6 +13,7 @@ import {drawingStatus,initialDrawing,drawIssue} from '../shared/options'
 import {UsageInfo} from '../shared/UsageInfo'
 import {DrawingControls} from '../shared/Controls'
 import {Picture} from '../shared/Picture'
+import {SceneReference} from '../shared/SceneReference'
 
 function Info({info,url}:{info:ImageInfo;url:string}){
   const [dimensions,set]=useState('')
@@ -50,6 +51,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const [refreshId,reload]=useState(0)
   const [editing,edit]=useState<Page>()
   const [useRefImage,setUseRefImage]=useState(true)
+  const [useScenes,sceneMode]=useState(false)
   const [busy,setBusy]=useState(false)
   const [settings,configure]=useState<{drawing:Drawing;reference:boolean}>()
   const wasRunning=useRef(false)
@@ -123,7 +125,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       if(action==='keep'&&!await modal.confirm({title:'保留第 '+page+' 页原图？',content:'关闭这条提醒，不再发送请求。',okText:'保留原图',cancelText:'取消'}))return
       setBusy(true)
       submitted=true
-      await api(action,action==='draw'?{id,page,reviewJob,retryReviews:batch,useReference,redrawAll,count:book.pages.length,after:task?.id??0,...drawing}:{id,page,reviewJob})
+      await api(action,action==='draw'?{id,page,reviewJob,retryReviews:batch,useReference,useScenes,redrawAll,count:book.pages.length,after:task?.id??0,...drawing}:{id,page,reviewJob})
     }catch(e){message.error(reason(e))}finally{
       setBusy(false)
       if(submitted){
@@ -147,9 +149,11 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       </Modal>}
       <Editions data={data} detail={detail} busy={busy} refresh={refresh}
         controls={!progress&&<>
+          <SceneReference pages={book.pages} spread={book.format?.spread} checked={useScenes} change={sceneMode} disabled={busy||needsRestart}/>
           <Button icon={<SettingOutlined/>} disabled={busy||needsRestart} onClick={()=>configure({drawing,reference:useRefImage})}>绘图设置</Button>
           {!!left&&<Button type="primary" icon={retryReviews?<RedoOutlined/>:<PictureOutlined/>} loading={busy} disabled={disabled} onClick={()=>run('draw')}>{retryReviews?'一键重试':'绘制剩余 '+left+' 页'}</Button>}
-          <UsageInfo>绘制和重画会将对应页面的提示词{useReference?'及角色参考图':''}交给「{data.imageProviders.find(g=>g.id===drawing.provider)?.name||'所选图片服务'}」的 {drawing.model}。</UsageInfo>
+          <UsageInfo>绘制和重画会将对应页面的提示词{useReference||useScenes?'及可用的参考图':''}交给「{data.imageProviders.find(g=>g.id===drawing.provider)?.name||'所选图片服务'}」的 {drawing.model}。
+            {useScenes&&'相同场景会优先附上该视角的第一幅插画。'}</UsageInfo>
         </>}
         canRedraw={!disabled&&ready>0&&!reviews.size} redraw={()=>run('draw',undefined,true)}/>
       {needsRestart&&<Alert type="error" showIcon title="上次绘制未能写入书库，请检查本地存储并重启服务。恢复前请勿重画。"/>}

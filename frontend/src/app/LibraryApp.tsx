@@ -82,7 +82,7 @@ export function LibraryApp(){
       </div>}
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
       <PageBoundary key={name==='new'?name:path}>
-        <Suspense fallback={<Spin/>}>{home?reading?<BookDetail data={home} id={id} refresh={reload}/>:
+        <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload}/>:
           name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
           !error&&<Spin className="loading"/>}</Suspense>
       </PageBoundary>

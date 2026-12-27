@@ -16,6 +16,7 @@ const text={title:'风筝',story:'清早，阿乐带上风筝。\n\n邻居们一
 const setting={period:'海港小镇',wardrobe:'水手衫，远处路人也穿帆布衣',places:'只有木帆船与石码头'}
 const alternate={period:'雪山脚下',wardrobe:'呢子大衣与手织围巾',places:'木屋和石道'}
 const audit={opening:'邻居帮阿乐',ending:'飞上了天',setting,cast:{邻居们:'穿蓝色帆布衫的街坊'},
+  views:[{pages:[1,2],space:'左侧木码头延伸向蓝色海面'}],states:[],
   storyline:[{end:2,event:'邻居帮忙放风筝'},{end:3,event:'飞起来了'}],
   pages:[{num:1,reading:'邻居帮阿乐放风筝。',roles:['邻居们'],scene:'街坊牵起长线。'},
     {num:2,reading:null,roles:[],link:'风筝飞上了天',scene:'风筝在空中高飞。'}]}
@@ -60,7 +61,7 @@ test('自动分页尊重情节安排，长场景能同页，短故事能分开�
     const book=await suggestPlan(manuscript,async request=>{
       assert.match(request,/像老师给孩子讲故事/)
       assert.doesNotMatch(request,/每页约|每幅共读约|必须恰好返回|建议的 end/)
-      return JSON.stringify({setting,cast:{},storyline:turns.map(([end,event])=>({end,event})),
+      return JSON.stringify({setting,cast:{},views:[{pages:turns.map((_,i)=>i+1),space:'花园'}],states:[],storyline:turns.map(([end,event])=>({end,event})),
         pages:turns.map(([,event,reading],i)=>({num:i+1,reading,scene:event,roles:[]}))})
     })
     assert.equal(book.pages.map(p=>p.original??p.text).join(''),story)
@@ -114,7 +115,8 @@ test('保留全书设定，单页重写、整书重写、成书和试画使用�
     const data=JSON.parse(req.split('\n').at(-1))
     assert.deepEqual(data.setting,setting)
     assert(!data.pages[0].prompt.includes('【全书画面设定】'))
-    return JSON.stringify({setting:alternate,pages:[{num:1,prompt:'手中的线。'},{num:2,prompt:'高空的风筝。'}]})
+    return JSON.stringify({setting:alternate,views:audit.views,states:[],cast:audit.cast,
+      pages:[{num:1,scene:'手中的线。',roles:['邻居们']},{num:2,scene:'高空的风筝。',roles:[]}]})
   })
   checkSetting(all.edits,setting)
 })

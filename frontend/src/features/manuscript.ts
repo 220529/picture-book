@@ -23,9 +23,9 @@ export async function openManuscript(id:string){
 
 type Creation={
   text:Manuscript;drawing:Drawing;plan:PromptPlan;draw:boolean;reference?:string
-  adopted:PageTrial[];manuscript?:{id:string;revision:number}
+  adopted:PageTrial[];manuscript?:{id:string;revision:number};useScenes?:boolean
 }
-export async function createBook(data:Home,{text,drawing,plan,draw,reference,adopted,manuscript}:Creation){
+export async function createBook(data:Home,{text,drawing,plan,draw,reference,adopted,manuscript,useScenes}:Creation){
   const preview=currentPreview(plan,text,drawing.size,drawing.format)
   if(!preview)throw Error('书稿或画幅有改动，请先打开书稿检查分镜。')
   if(storyNeedsReview(preview))throw Error('请打开书稿，先检查故事的开头、衔接和结尾。')
@@ -36,7 +36,7 @@ export async function createBook(data:Home,{text,drawing,plan,draw,reference,ado
   }
   const selection=group&&drawing.model.trim()&&drawing.concurrency?drawing:undefined
   const {id}=await api<{id:string}>('create',{...text,size:drawing.size,format:drawing.format,...selection,count:preview.pages.length,
-    draw,reference,adopted:adopted.map(t=>t.ticket),manuscript,edits:plan.edits,outline:preview.outline})
+    draw,reference,useScenes,adopted:adopted.map(t=>t.ticket),manuscript,edits:plan.edits,outline:preview.outline})
   if(manuscript)try{sessionStorage.removeItem(cacheKey(manuscript.id))}catch{}
   return {id,selection}
 }

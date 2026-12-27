@@ -1,4 +1,5 @@
 import {validFormat,type BookFormat} from '../../shared/bookFormat.ts'
+import {sceneSources} from '../../shared/scene.ts'
 import { Notice } from '../errors.ts'
 import {verifiedTrials} from './trials.mjs'
 import { styles } from '../story.mjs'
@@ -17,6 +18,7 @@ type NewBook = Partial<Drawing> & {
   reference?:string
   story: string
   adapt?:boolean
+  useScenes?:boolean
   targetPages?:number
   pageEnds?:number[]
   style?: number
@@ -33,6 +35,7 @@ type NewBook = Partial<Drawing> & {
   count?: number
 }
 type DrawInput = Partial<Drawing> & {
+  useScenes?:boolean
   id: string; redrawAll?:boolean; count?:number; page?: number; reviewJob?: number; after?: number; useReference?: boolean
   retryReviews?: {num:number;job:number}[]
 }
@@ -85,19 +88,21 @@ export class BookService {
     return {count:ids.length}
   }
 
-  async restyle(input:{id:string;style:number;textProvider:string},models:ModelService){
-    const {id,style}=input
+  async restyle(input:{id:string;style?:number;design?:string;textProvider:string},models:ModelService){
+    const {id,style,design}=input
     const source=this.library.book(id)
-    const next=styles[style]
-    if(!Number.isInteger(style)||!next||next===source.style)throw new Notice('请选择一种不同的画风。')
-    if(this.styling.has(id))throw new Notice('这本书正在生成新画风，请稍候。')
+    const fresh=design!==undefined
+    if(fresh&&(typeof design!=='string'||design.length>500||style!==undefined))throw new Notice('请检查画面要求，最多 500 个字符。')
+    const next=fresh?source.style:style!==undefined&&Number.isInteger(style)&&styles[style]
+    if(!next||!fresh&&next===source.style)throw new Notice('请选择一种不同的画风。')
+    if(this.styling.has(id))throw new Notice('这本书正在设计新版插画，请稍候。')
     this.styling.add(id)
     try{
       const drawing=this.library.drawing(id)
-      const {edits,setting}=await models.restyle(input,{...source,size:drawing?.size},next)
+      const {edits,setting,cast}=await models.restyle(input,{...source,size:drawing?.size},fresh?'':next,design)
       const pages=source.pages.map((page:Page,i:number)=>({...page,prompt:edits[i].prompt}))
       // 新版独立配图，不传递原画风的参考图或旧版绘制记录。
-      const result=this.library.create({...source,style:next,pages,setting},drawing,false,undefined,this.library.storyId(id))
+      const result=this.library.create({...source,style:next,pages,setting,cast:cast??source.cast},drawing,false,undefined,this.library.storyId(id))
       return {id:result.id}
     }finally{this.styling.delete(id)}
   }
@@ -123,6 +128,10 @@ export class BookService {
     return { provider, model, concurrency, automatic, size, quality, origin:row.base?new URL(row.base).origin:undefined }
   }
 
+  private scenes(id:string,pages:Page[],enabled?:boolean){
+    if(enabled===true)return {sources:sceneSources(pages),load:(num:number)=>this.library.sceneReference(id,num)}
+  }
+
   create(input: NewBook) {
     if(input.manuscript){
       const saved=this.library.savedManuscript(input.manuscript,input)
@@ -141,7 +150,7 @@ export class BookService {
     if(drawing?.automatic&&pending.length)drawing.concurrency=Math.min(drawing.concurrency,pending.length)
     const provider = input.draw === true && drawing && pending.length ? this.providers.image(drawing.provider, drawing.model) : undefined
     const { id, task } = this.library.create(book, drawing, !!provider,input.reference,undefined,input.manuscript,accepted)
-    if (task && provider && drawing) this.queue.start(id, task, {...provider,...imageOptions(drawing),reference:input.reference}, drawing.concurrency, pending, drawing.automatic)
+    if (task && provider && drawing) this.queue.start(id, task, {...provider,...imageOptions(drawing),reference:input.reference}, drawing.concurrency, pending, drawing.automatic,this.scenes(id,book.pages,input.useScenes))
     return { id }
   }
 
@@ -196,7 +205,7 @@ export class BookService {
     if(input.useReference&&!reference)throw new Notice('缺少角色参考图，请刷新绘本。')
     const concurrency=drawing.automatic?Math.min(drawLimits.max,pending.length):drawing.concurrency
     const task = tasks.begin(id, {...drawing,concurrency}, pending)
-    this.queue.start(id, task, {...provider,...imageOptions(drawing),reference}, concurrency, pending, drawing.automatic)
+    this.queue.start(id, task, {...provider,...imageOptions(drawing),reference}, concurrency, pending, drawing.automatic,this.scenes(id,pages,input.useScenes))
   }
 
   keep({ id, page, reviewJob }: DrawInput) {

@@ -7,7 +7,7 @@ import {bookPath,prepareFolder} from './folders.mjs'
 import {checkedPrompt} from './planning.mjs'
 import {checkedSetting} from './setting.mjs'
 import {layoutFor} from './story.mjs'
-import {exportBook,bookFiles,trashBookFiles} from './books/files.mjs'
+import {exportBook,bookFiles,trashBookFiles,sceneReference} from './books/files.mjs'
 import {sendToTrash} from './books/systemTrash.mjs'
 import {useTrials} from './books/trials.mjs'
 import {DrawingStore} from './drawing/store.mjs'
@@ -130,6 +130,10 @@ export class Library {
       this.markExport(id)
     })
     this.export(id)
+  }
+  sceneReference(id,num){
+    const file=this.db.prepare('SELECT image FROM pages WHERE book=? AND num=?').get(id,num)?.image
+    if(file)return sceneReference(this.directory(id),num,file)
   }
   edit(id,num,text,prompt,before){
     if(typeof text!=='string'||!text.trim())throw new Notice('请填写本页文字。')

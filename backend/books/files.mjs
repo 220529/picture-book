@@ -99,3 +99,19 @@ export function recoveredImage(dir, num, token) {
     if (stat?.isFile() && stat.size <= 48000000 && complete(format, readFileSync(path))) return file
   }
 }
+
+// 只读取本书当前选中的原图。已画的图片可能超过服务允许的参考图大小。
+export function sceneReference(dir,num,file){
+  const match=/^\d{3}-([a-f0-9-]{36})\.(png|jpeg|webp)$/.exec(file)
+  if(!match||file!==imageName(num,match[1],match[2]))return
+  const path=join(dir,file)
+  try{
+    const stat=lstatSync(path)
+    if(!stat.isFile()||stat.size>4*1024*1024)return
+    const data=readFileSync(path)
+    if(complete(match[2],data))return 'data:image/'+match[2]+';base64,'+data.toString('base64')
+  }catch{
+    // 参考图可能已被移走或不可读。继续用原有的绘图选项。
+    return
+  }
+}
