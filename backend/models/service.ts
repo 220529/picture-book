@@ -150,8 +150,8 @@ export class ModelService {
     return this.withText(input, async group => {
       const title = input.title?.trim()
       if (!title || title.length>60) throw new Notice('请填写书名。')
-      const prompt = ['请以给定书名为灵感，创作一篇有起伏、有结尾的全新中文绘本故事。',writingGuide(input.audience),
-        '只输出正文，不要书名、页码和解释。不要复刻已有作品。',JSON.stringify({title})].join('\n')
+      const prompt = ['请按给定书名写一篇完整的中文绘本故事。已有的经典童话、寓言和民间故事尽量贴近原版。遵循指定版本，未指定时选择一个常见版本讲完整。只有新题目才据此原创。',writingGuide(input.audience),
+        '只输出正文，不要书名、页码和解释，不虚构原文出处。',JSON.stringify({title})].join('\n')
       return {text:await this.text.complete(group,prompt,3200)}
     })
   }

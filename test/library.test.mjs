@@ -42,9 +42,21 @@ test('没有分镜时禁止用本地提示词预览、全书重写、保存或�
   }
   assert.deepEqual(requests,[])
   assert.deepEqual((await f.api('home')).shelf,[])
+})
+test('页数跟随情节，长稿成书并导出保留全文，截断分镜和越界输入不会生成残稿',async t=>{
+  const f=await fixture(t,()=>assert.fail())
   const long=reviewed('春天来了，小兔高兴地跑进了花园。'.repeat(320))
   assert.equal(prepareBook(long).pages[0].text,long.story)
-  assert.throws(()=>prepareBook(reviewed(Array(49).fill('一页。').join('\n\n'))),/AI 分页/)
+  const extended=reviewed(Array.from({length:60},(_,i)=>'第'+(i+1)+'朵花开了。').join('\n\n'))
+  const {id}=await f.api('create',{...extended,title:'花园'})
+  await f.restart()
+  const {book:{pages},folder}=await f.api('book/'+id)
+  assert.equal(pages.length,60)
+  assert.equal(pages.map(p=>p.text).join(''),extended.story)
+  assert.equal(await readFile(join(f.root,'books',folder,'story.txt'),'utf8'),extended.story)
+  assert.throws(()=>prepareBook({...extended,outline:{pages:extended.outline.pages.slice(0,48)}}),/AI 分页/)
+  assert.throws(()=>prepareBook(reviewed('春'.repeat(6000)+'。')),/6000/)
+  assert.throws(()=>prepareBook(reviewed(Array(1000).fill('花。').join('\n\n'))),/分册/)
 })
 test('手工配置和页面增删共用 auth.json，Key 不进接口、数据库或绘本导出',async t=>{
   const sent=[]

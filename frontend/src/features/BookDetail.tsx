@@ -1,10 +1,13 @@
 import {useEffect,useRef,useState} from 'react'
-import {Alert,App,Button,Card,Progress,Space,Spin,Tag,Checkbox,Popover,Descriptions} from 'antd'
-import {InfoCircleOutlined,ReadOutlined,PauseCircleOutlined,PictureOutlined} from '@ant-design/icons'
+import {Alert,App,Button,Card,Progress,Space,Spin,Tag,Checkbox,Popover,Descriptions,Modal,Typography} from 'antd'
+import {InfoCircleOutlined,SettingOutlined,PauseCircleOutlined,PictureOutlined,RedoOutlined} from '@ant-design/icons'
 import {api,reason,imageUrl,transferText,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
+import {ReadButton} from './ReadButton'
+import {Pages,PromptInfo} from '../shared/Pages'
 import {StoryExport} from './StoryExport'
 import {Editions} from './Editions'
 import {PageEditor} from './PageEditor'
+import {missingPages} from './bookTasks'
 import {initialDrawing,drawIssue} from '../shared/options'
 import {UsageInfo} from '../shared/UsageInfo'
 import {DrawingControls} from '../shared/Controls'
@@ -19,7 +22,7 @@ function Info({info,url}:{info:ImageInfo;url:string}){
     img.onload=()=>set(img.naturalWidth+' × '+img.naturalHeight)
     img.src=url
   }
-  return <Popover trigger={['hover','click','focus']} onOpenChange={measure} content={
+  return <Popover onOpenChange={measure} content={
     <Descriptions size="small" column={1}
       style={{width:'min(320px, calc(100vw - 56px))',maxHeight:'max(120px, calc(50dvh - 52px))',overflowY:'auto'}}
       styles={{label:{whiteSpace:'nowrap',flexShrink:0},content:{minWidth:0,overflowWrap:'anywhere'}}}
@@ -47,7 +50,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const [editing,edit]=useState<Page>()
   const [useRefImage,setUseRefImage]=useState(true)
   const [busy,setBusy]=useState(false)
-  const pending=useRef(Promise.resolve())
+  const [settings,configure]=useState<{drawing:Drawing;reference:boolean}>()
   const wasRunning=useRef(false)
   useEffect(()=>{
     let disposed=false,timer:ReturnType<typeof setTimeout>
@@ -76,9 +79,8 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const {book,progress,task,exportPending}=detail
   const useReference=useRefImage&&detail.hasReference
   const reviews=new Map(detail.reviews.map(r=>[r.num,r]))
-  const ready=book.pages.filter(p=>p.image).length
-  const left=book.pages.length-ready
-  const drawable=book.pages.filter(p=>!p.image&&!reviews.has(p.num)).length
+  const {count:left,retryReviews}=missingPages(detail)
+  const ready=book.pages.length-left
   const waiting=task?.pages.filter(p=>p.state==='queued')??[]
   const redraw=waiting.length===1&&book.pages.find(p=>p.num===waiting[0].num&&p.image)
   const interrupted=task?.state==='interrupted'?'上次绘制中断':task?.state==='stopped'?'上次绘制已停止':task?.state==='failed'?'上次绘制遇到错误':''
@@ -86,14 +88,25 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const active=new Map(progress?.active.map(p=>[p.num,p]))
   const needsRestart=!progress&&task?.finished===null
   const disabled=!!progress||busy||!data.imageProviders.length||exportPending||needsRestart
-  function update(value:Drawing){
-    setDrawing(value)
-    if(drawIssue(data.imageProviders.find(p=>p.id===value.provider),value,data.drawLimits.max))return
-    pending.current=pending.current.then(()=>api('drawing',{id,...value})).catch(e=>{message.error(reason(e))})
+  async function saveSettings(){
+    if(!settings||busy)return
+    const value=settings.drawing
+    const issue=drawIssue(data.imageProviders.find(p=>p.id===value.provider),value,data.drawLimits.max)
+    if(issue){message.error(issue);return}
+    setBusy(true)
+    try{
+      await api('drawing',{id,...value})
+      setDrawing(value)
+      setUseRefImage(settings.reference)
+      configure(undefined)
+      message.success('绘图设置已更新')
+      refresh()
+    }catch(e){message.error(reason(e))}finally{setBusy(false)}
   }
   async function run(action:'draw'|'stop'|'keep'|'export',page?:number,redrawAll=false){
     if(!drawing||busy)return
     const reviewJob=page?reviews.get(page)?.job:undefined
+    const batch=!page&&!redrawAll?retryReviews:undefined
     let submitted=false
     try{
       if(action==='draw'){
@@ -101,15 +114,15 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         if(issue)throw Error(issue)
         if(redrawAll&&!await modal.confirm({title:'重画《'+book.title+'》全部 '+book.pages.length+' 页？',
           content:'成功的页面将逐页替换，失败页保留原图。',okText:'确认整本重画',cancelText:'取消'}))return
-        if(reviewJob&&!await modal.confirm({title:'重新发送第 '+page+' 页？',
-          content:'上次结果不明，请先核对这页是否已经生成。',okText:'已核对，重发',cancelText:'取消'}))return
+        if((reviewJob||batch)&&!await modal.confirm({title:batch?'重试全部 '+left+' 个缺图页？':'重新发送第 '+page+' 页？',
+          content:'第 '+(batch?batch.map(r=>r.num).join('、'):page)+' 页上次请求结果不明，重新发送可能重复计费。',
+          okText:'确认重试',cancelText:'取消'}))return
       }
       if(action==='stop'&&!await modal.confirm({title:'停止这本书的绘制？',content:'其他绘本不受影响，已发出的请求可能仍在处理。',okText:'停止本书',cancelText:'继续绘制'}))return
       if(action==='keep'&&!await modal.confirm({title:'保留第 '+page+' 页原图？',content:'关闭这条提醒，不再发送请求。',okText:'保留原图',cancelText:'取消'}))return
       setBusy(true)
       submitted=true
-      await pending.current
-      await api(action,action==='draw'?{id,page,reviewJob,useReference,redrawAll,count:book.pages.length,after:task?.id??0,...drawing}:{id,page,reviewJob})
+      await api(action,action==='draw'?{id,page,reviewJob,retryReviews:batch,useReference,redrawAll,count:book.pages.length,after:task?.id??0,...drawing}:{id,page,reviewJob})
     }catch(e){message.error(reason(e))}finally{
       setBusy(false)
       if(submitted){
@@ -122,17 +135,28 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     <div className="row heading"><div><h1>{book.title}</h1><p>{book.style.split('，')[0]} · {data.audiences[book.audience]} · {ready} / {book.pages.length} 页已配图 · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
       <Space wrap>
         {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
-        <Button type="primary" icon={<ReadOutlined/>} href={'/books/'+id+'/index.html'}>{left?'预览绘本':'开始阅读'}</Button>
+        <ReadButton id={id} storyId={data.shelf.find(b=>b.id===id)?.storyId??id} primary label={left?'预览绘本':'开始阅读'}/>
       </Space></div>
-    <Card className="book-tools">
+    <Card className="book-tools" size="small">
+      {settings&&<Modal open title="绘图设置" width={600} onCancel={()=>configure(undefined)} mask={{closable:false}}
+        okText="保存设置" onOk={saveSettings} confirmLoading={busy} okButtonProps={{disabled:!!progress||!data.imageProviders.length}}>
+        <DrawingControls data={data} count={left||book.pages.length} value={settings.drawing} onChange={value=>configure({...settings,drawing:value})}/>
+        {detail.hasReference&&<Checkbox checked={settings.reference} onChange={e=>configure({...settings,reference:e.target.checked})}>本次打开期间，绘制时附上角色参考图</Checkbox>}
+        <p className="hint">分组、模型和并发数按本书保存，只影响接下来的配图。</p>
+      </Modal>}
       <Editions data={data} detail={detail} busy={busy} refresh={refresh}
+        controls={!progress&&<>
+          <Button icon={<SettingOutlined/>} disabled={busy||needsRestart} onClick={()=>configure({drawing,reference:useRefImage})}>绘图设置</Button>
+          {!!left&&<Button type="primary" icon={retryReviews?<RedoOutlined/>:<PictureOutlined/>} loading={busy} disabled={disabled} onClick={()=>run('draw')}>{retryReviews?'一键重试':'绘制剩余 '+left+' 页'}</Button>}
+          <UsageInfo>绘制和重画会将对应页面的提示词{useReference?'及角色参考图':''}交给「{data.imageProviders.find(g=>g.id===drawing.provider)?.name||'所选图片服务'}」的 {drawing.model}。</UsageInfo>
+        </>}
         canRedraw={!disabled&&ready>0&&!reviews.size} redraw={()=>run('draw',undefined,true)}/>
       {needsRestart&&<Alert type="error" showIcon title="上次绘制未能写入书库，请检查本地存储并重启服务。恢复前请勿重画。"/>}
       {exportPending&&<Alert type="warning" showIcon title="离线文件尚未更新，请检查本机目录和可用空间。"
         action={<Button disabled={!!progress||busy} onClick={()=>run('export')}>重新导出</Button>}/>}
       {!progress&&!!reviews.size&&<Alert type="warning" showIcon
         title={<>第 {[...reviews.keys()].join('、')} 页的请求结果不明</>}
-        description="续画会跳过这些页。请先核对中转记录，再决定是否逐页重发。"/>}
+        description="重发可能重复计费。一键重试包含所有缺图页，已有原图的页面可单独重画或保留原图。"/>}
       {progress?<>
         <div className="row">
           <Space wrap><Tag color="processing">{progress.paused?'等待已发请求':active.size?'绘制中':'排队中'}</Tag>
@@ -145,37 +169,34 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       </>:<>
         {interrupted&&!!waiting.length&&<Alert type="info" showIcon
           title={redraw?'第 '+redraw.num+' 页的重画请求未发送。原图已保留，可单独重画。':interrupted+'，还有 '+waiting.length+' 页未发送。'}/>}
-        <DrawingControls data={data} count={drawable||book.pages.length} value={drawing} onChange={update}/>
-        {detail.hasReference&&<Checkbox checked={useRefImage} onChange={e=>setUseRefImage(e.target.checked)}>绘制时附上这本书的角色参考图</Checkbox>}
-        <div className="row"><p className="hint">分组、模型和并发数按本书保存，切换后只影响接下来的配图。
-          <UsageInfo>绘制和重画会将对应页面的提示词{useReference&&detail.hasReference?'及角色参考图':''}交给所选图片服务。</UsageInfo></p>
-          {!!drawable&&<Button type="primary" loading={busy} disabled={disabled} onClick={()=>run('draw')}>{reviews.size?'跳过待核对页，绘制':'绘制剩余'} {drawable} 页</Button>}</div>
       </>}
     </Card>
-    {book.pages.map(p=>{
+    <Pages pages={book.pages}>{p=>{
       const info=detail.imageDetails.find(m=>m.num===p.num)
       const transfer=active.get(p.num)
       const review=reviews.get(p.num)
-      return <Card className="page-card" key={p.num}>
-        {p.image?<Picture src={imageUrl(id,p.image)} alt={'第 '+p.num+' 页插画'}/>:<div className="cover">{transfer?<Spin/>:<PictureOutlined/>}</div>}
-        <div><div className="row"><strong>第 {p.num} 页 {info&&p.image&&<Info key={p.image} info={info} url={imageUrl(id,p.image)}/>}</strong>
-          <Space wrap>
-            <Button size="small" disabled={!!progress||busy||needsRestart} onClick={()=>edit(p)}>编辑本页</Button>
-            {review&&p.image&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}
-            <Button size="small" type="link" disabled={disabled} onClick={()=>run('draw',p.num)}>{review?'核对后重发':p.image?'重画本页':'画这一页'}</Button>
-          </Space></div>
-          <p className="story-text">{p.text.trim()}</p>
-          {transfer?<p>{transferText(transfer)}</p>:review?<div>
-            <p className="error">待核对 · {review.error}</p>
-            <p className="hint">{new Date(review.started).toLocaleString('zh-CN')} · {data.imageProviders.find(g=>g.id===review.provider)?.name??'原分组已删除'} · {review.model}</p>
-          </div>:p.error?<p className="error">{p.error}</p>:p.image&&<p className="hint">{p.model}</p>}
-          <details><summary>插画提示词（给 AI 的画面说明）</summary><p>{p.prompt}</p></details>
-        </div></Card>
-    })}
+      return <Card className="page-card" key={p.num} size="small" cover={
+        p.image?<Picture src={imageUrl(id,p.image)} alt={'第 '+p.num+' 页插画'}/>:<div className="cover">{transfer?<Spin/>:<PictureOutlined/>}</div>}>
+        <div className="row">
+          <Space size={4}><strong>第 {p.num} 页</strong>{info&&p.image&&<Info key={p.image} info={info} url={imageUrl(id,p.image)}/>}</Space>
+          <PromptInfo page={p}/>
+        </div>
+        <Typography.Paragraph className="story-text" ellipsis={{rows:3,expandable:'collapsible',symbol:open=>open?'收起':'展开'}}>{p.text.trim()}</Typography.Paragraph>
+        {transfer?<p>{transferText(transfer)}</p>:review?<div>
+          <p className="error">待核对 · {review.error}</p>
+          <p className="hint">{new Date(review.started).toLocaleString('zh-CN')} · {data.imageProviders.find(g=>g.id===review.provider)?.name??'原分组已删除'} · {review.model}</p>
+        </div>:p.error&&<p className="error">{p.error}</p>}
+        <Space wrap size={6} className="page-actions">
+          <Button size="small" disabled={!!progress||busy||needsRestart} onClick={()=>edit(p)}>编辑本页</Button>
+          {review&&p.image&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}
+          <Button size="small" type="link" disabled={disabled} onClick={()=>run('draw',p.num)}>{review?'重试本页':p.image?'重画本页':'画这一页'}</Button>
+        </Space>
+      </Card>
+    }}</Pages>
     {editing&&<PageEditor page={editing} cast={book.cast} data={data} pages={book.pages}
       style={book.style} size={drawing?.size} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
-      save={async({num,text,prompt,question})=>{
-        await api('edit',{id,page:num,text,prompt,question,before:editing})
+      save={async({num,text,prompt})=>{
+        await api('edit',{id,page:num,text,prompt,before:editing})
         reload(i=>i+1)
       }}/>}
     <p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>

@@ -7,6 +7,14 @@ export const purposes=[
 ] as const
 export const purposeFor=(size?:string)=>purposes.find(p=>p.size===size)
 export const pixels=(size?:string)=>size&&size!=='auto'?size.replace('x',' × '):'模型默认'
+export function shelfPurpose(size?:string){
+  const preset=purposeFor(size)
+  // 自选画幅也按横、方、竖归入制作页的三种用途，提示仍显示实际画幅。
+  const [width,height]=(size??'').split('x').map(Number)
+  const view=width&&height?(width>height?'family':width===height?'square':'tall'):undefined
+  const purpose=preset??purposes.find(p=>p.view===view)
+  return {name:purpose?.name??'默认画幅',title:'绘本用途 · '+(preset?.ratio??pixels(size))}
+}
 export type Pins=Partial<Pick<ArtChoice,'style'|'layout'>> & {purpose?:string}
 const prefix='picture-book:family:'
 function read(key:string):Partial<ArtChoice>&Pins{

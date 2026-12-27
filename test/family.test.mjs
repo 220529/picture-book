@@ -64,6 +64,7 @@ test('分镜仅展示模型返回的本页角色和提示词，长对白回退�
   const book=materialize({story:'小兔跑了。小鹿来了。',layout:'space'},{
     cast:'小兔：绿色围巾；小鹿：红色毛衣',
     pages:[{end:1,prompt:'戴绿色围巾的小兔在跑，右侧留出空白。',question:'你跑起来是什么样？'},{end:2,prompt:'小鹿在跑。'}]})
+  assert(!('question' in book.pages[0]))
   assert.match(book.pages[0].prompt,/绿色围巾/)
   assert(!book.pages[0].prompt.includes('红色毛衣'))
   assert.match(book.pages[0].prompt,/留出/)
@@ -77,11 +78,11 @@ test('分镜仅展示模型返回的本页角色和提示词，长对白回退�
   const html=renderBook(example)
   assert.match(html,/class="layer" hidden>你好呀！/)
   assert.match(html,/class="short">小兔问。小鹿点头。/)
-  assert.match(html,/<details><summary>一起想一想/)
+  assert(!html.includes('一起想一想'))
   assert(!html.includes('<script>bad()'))
 })
 
-test('单页编辑只更新本书原文、共读问题和提示词，旧页面拒绝覆盖，不发图',async t=>{
+test('单页编辑只更新本书原文和提示词，旧页面拒绝覆盖，不发图',async t=>{
   const requests=[]
   const f=await fixture(t,async(u,k,body)=>{
     requests.push(JSON.parse(body).prompt)
@@ -100,7 +101,8 @@ test('单页编辑只更新本书原文、共读问题和提示词，旧页面�
   await f.restart()
   const folder=join(f.root,'books',story.title)
   assert.equal(await readFile(join(folder,'story.txt'),'utf8'),edit.text+original.pages[1].text)
-  assert((await readFile(join(folder,'index.html'),'utf8')).includes(edit.question))
+  assert(!(await readFile(join(folder,'index.html'),'utf8')).includes(edit.question))
+  assert(!('question' in (await f.complete(id)).pages[0]))
   await f.api('draw',{id,page:1})
   const page=(await f.complete(id)).pages[0]
   assert.deepEqual(requests,[edit.prompt])

@@ -60,10 +60,11 @@ test('导出的网页脚本可离线翻页，最后一页能从头读',()=>{
   assert.equal(buttons.small.textContent,'2 / 2')
   assert.equal(stages[0].classList.open,false)
   assert.equal(stages[1].classList.open,true)
-  assert.equal(buttons['#next'].textContent,'从头读')
+  assert.equal(buttons['#next'].title,'从头读')
   document.onkeydown({key:'ArrowLeft'})
   assert.equal(buttons.small.textContent,'1 / 2')
-  document.images[0].onclick()
+  assert.equal(document.images[0].onclick,undefined)
+  buttons['#next'].click()
   buttons['#next'].click()
   assert.equal(buttons.small.textContent,'1 / 2')
   const localStorage={getItem:key=>key==='reading:/book'?'2':null,setItem(key,value){this[key]=value}}

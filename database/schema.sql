@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS books (
 );
 CREATE TABLE IF NOT EXISTS pages (
   book TEXT NOT NULL REFERENCES books(id), num INTEGER NOT NULL,
-  text TEXT NOT NULL, prompt TEXT NOT NULL, question TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
+  text TEXT NOT NULL, prompt TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
   PRIMARY KEY (book,num)
 );
 CREATE TABLE IF NOT EXISTS book_drawing (
@@ -25,9 +25,9 @@ CREATE TABLE IF NOT EXISTS book_folders (
 -- 仅显式创建的画风版本共享故事编号，独立创作的同名绘本互不关联。
 CREATE TABLE IF NOT EXISTS book_editions (
   book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
-  story TEXT NOT NULL, removed INTEGER
+  story TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS story_editions ON book_editions(story,removed);
+CREATE INDEX IF NOT EXISTS story_editions ON book_editions(story);
 
 -- 每次确认绘制都新建任务。已关闭任务中仍为 queued 的页从未发送。
 CREATE TABLE IF NOT EXISTS draw_jobs (
@@ -73,4 +73,4 @@ CREATE TRIGGER IF NOT EXISTS close_trials AFTER UPDATE OF state ON manuscripts
 WHEN NEW.state IN ('saved','discarded','ready') BEGIN
   DELETE FROM manuscript_trials WHERE manuscript=NEW.id;
 END;
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;

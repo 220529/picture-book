@@ -1,11 +1,14 @@
 import {useEffect,useState} from 'react'
-import {Alert,App,Button,Card,Checkbox,ConfigProvider,Input,Modal,Select,Space,Spin,Upload,Tag} from 'antd'
-import {FileTextOutlined,PictureOutlined} from '@ant-design/icons'
+import {Alert,App,Button,Card,Checkbox,ConfigProvider,Input,Modal,Select,Space,Skeleton,Spin,Upload,Tag,Popover,Divider} from 'antd'
+import {FileTextOutlined,PictureOutlined,SettingOutlined} from '@ant-design/icons'
 import {api,reason,type Drawing,type Page,type Trial,type Home,type Manuscript} from '../api'
 import {ArtOptions,StyleSelect,DrawingControls,Field,TextControls,layouts} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,newDrawing,rememberDrawing} from '../shared/catalog'
 import {artPreferences,rememberArt} from '../shared/artPreferences'
 import {planBudget,retryLimits} from '../../../shared/planLimits'
+import {storyNeedsReview} from '../../../shared/storyReview'
+import {Pages,PromptInfo} from '../shared/Pages'
+import {StoryReview} from './StoryReview'
 import {UsageInfo} from '../shared/UsageInfo'
 import {drawIssue} from '../shared/options'
 import {cacheKey,createBook,openManuscript,type PageTrial,type Stored} from './manuscript'
@@ -29,7 +32,6 @@ function ReadDraft({title,pages,close}:{title:string;pages:Page[];close:()=>void
     </div>}>
     <div key={index} aria-live="polite">
       <p style={{font:'600 23px/1.85 "Songti SC",serif',whiteSpace:'pre-line',margin:'30px 0'}}>{page.text.trim()}</p>
-      {page.question&&<details><summary>一起想一想</summary><p>{page.question}</p></details>}
     </div>
   </Modal>
 }
@@ -41,9 +43,8 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
   const [retry,retryOpen]=useState(0)
   const [error,fail]=useState('')
   const task=data.manuscripts.find(t=>t.id===id)
-  const busy=!!task&&inProgress(task)
   useEffect(()=>{
-    if(!id||busy)return
+    if(!id){set(undefined);fail('');return}
     let disposed=false
     fail('')
     openManuscript(id).then(result=>{
@@ -51,22 +52,18 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
       set(result)
     }).catch(e=>{if(!disposed)fail(reason(e))})
     return ()=>{disposed=true}
-  },[id,busy,task?.revision,task?.state,retry])
-  if(!id)return <Editor data={data} refresh={refresh}/>
-  if(busy&&task)return <Card className="task-wait">
-    <h2>{task.title}</h2>
-    <p className="hint"><Spin size="small"/>　{taskLabel(task)}</p>
-    <p>书稿已保存到本机。可以离开，写完后从「创作任务」或书架继续。</p>
-    <p className="hint">请保持本机服务运行。提示词完成后不会自动生图。</p>
-    <Space wrap><Button href="#shelf">回书架</Button><Button type="primary" href="#new">另做一本</Button></Space>
-  </Card>
+  },[id,task?.revision,task?.state,retry])
+  if(!id)return <Editor data={data} refresh={refresh} submitted={set}/>
   if(error)return <Alert type="warning" title={error} action={<Space><Button href="#shelf">回书架</Button><Button onClick={()=>retryOpen(n=>n+1)}>重新读取</Button></Space>}/>
-  if(!saved||inProgress(saved.task))return <Spin/>
-  return <Editor key={saved.task.id+':'+saved.task.revision} data={data} refresh={refresh} saved={saved}/>
+  if(saved?.task.id!==id)return <div className="split"><Card><Skeleton active paragraph={{rows:9}}/></Card><Card><Skeleton active paragraph={{rows:7}}/></Card></div>
+  return <Editor key={saved.task.id+':'+saved.task.revision+':'+saved.task.state} data={data} refresh={refresh} saved={saved} submitted={set}/>
 }
 
-function Editor({data,refresh,saved}:Props & {saved?:Stored}){
+function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:(draft:Stored)=>void}){
   const {message,modal}=App.useApp()
+  const [advanced,setAdvanced]=useState(false)
+  const status=saved&&data.manuscripts.find(t=>t.id===saved.task.id)
+  const working=saved&&inProgress(saved.task)?(status&&inProgress(status)?status:saved.task):undefined
   const [draft]=useState<Draft>(()=>saved?{text:saved.text,plan:saved.plan,choice:saved.choice}:local)
   const [revision,setRevision]=useState(saved?.task.revision??0)
   useEffect(()=>{
@@ -101,12 +98,12 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
   const trialWarning=trials.length?'成功后会清除原有试画和采用记录。':''
   const [plan,setPlan]=useState(draft.plan)
   const preview=currentPreview(plan,text,drawing.size)
-  const [error,setError]=useState(saved?.error==='文本返回不完整。'
-    ?'上次文本服务没有返回完整分镜，旧版没有保存停止原因。原稿已保留。可先降低推理深度再试。'
-    :saved?.error??'')
+  const needsReview=!!preview&&storyNeedsReview(preview)
+  const [error,setError]=useState(saved?.error??'')
   const [retryLimit,setRetryLimit]=useState<number>()
   const [saving,setSaving]=useState(false)
   const filled=!!text.story.trim()
+  const tooLong=text.story.trim().length>6000
   function update(changes:Partial<Manuscript>,reset=false){
     if(reset){draft.plan=undefined;setPlan(undefined)}
     if(!saved)draft.submission=undefined
@@ -127,32 +124,51 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
     rememberDrawing(next)
     update({...plan.input,title:text.title})
   }
+  async function confirmStory(){
+    if(!plan||!needsReview||saving)return
+    setSaving(true)
+    try{
+      if(ref){
+        const next=await api<{revision:number;plan:PromptPlan}>('manuscripts/confirm-story',ref)
+        draft.plan=next.plan
+        setRevision(next.revision)
+        rememberDraft(next.revision)
+        refresh()
+      }else{
+        draft.plan={...plan,book:{...plan.book,storyNotes:[]}}
+        rememberDraft()
+      }
+      setPlan(draft.plan)
+      message.success('已保留原文，可以检查分镜和试画了。')
+    }catch(e){message.error(reason(e))}finally{setSaving(false)}
+  }
   const imageGroup=data.imageProviders.find(p=>p.id===drawing.provider)
   const textGroup=data.textProviders.find(s=>s.id===choice.textProvider&&!s.issue&&!s.needsKey)
   const budget=planBudget(choice.effort,retryLimit??textGroup?.planTokens)
   const hasText=data.textProviders.some(s=>!s.issue&&!s.needsKey)
   const [task,setTask]=useState<'write'|'plan'|'rewrite'>()
-  const thinking=!!task
+  const thinking=!!task||!!working
   async function submit(rewrite=false){
     const path=location.hash
     const snapshot=draft.text
     const id=ref?.id??draft.submission??crypto.randomUUID()
     if(!ref){draft.submission=id;rememberDraft()}
     rememberText('plan',choice)
-    const result=await api<{id:string;book?:string}>('manuscripts/start',{
+    const result=await api<{id:string;book?:string;task?:Stored['task']}>('manuscripts/start',{
       id,revision,rewrite,text,choice:drawing,target:choice,reference,retryLimit
     })
     const current=draft.text===snapshot
     if(!saved&&current)clearDraft()
     if(saved)try{sessionStorage.removeItem(cacheKey(id))}catch{}
     if(location.hash===path&&current){
+      // 入队回执已包含任务状态，切换书稿地址时可以直接展示本次提交的内容。
+      if(result.task)submitted({task:result.task,text,choice:drawing,target:choice,reference})
       location.hash=result.book?'book/'+result.book:'new/'+result.id
-    }
+    }else message.success('书稿已保存，可在创作任务中查看。')
     refresh()
-    message.success('书稿已保存，可在创作任务中查看。')
   }
   async function ai(mode:'write'|'plan'){
-    if(thinking||saving)return
+    if(thinking||saving||tooLong)return
     const writing=mode==='write'
     const target=writing?writer:choice
     const group=data.textProviders.find(s=>s.id===target.textProvider)
@@ -166,7 +182,6 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
       rememberText(writing?'write':'plan',target)
       if(writing){
         const result=await api<{text:string}>('write',{...target,title:text.title,audience:text.audience})
-        if(result.text.length>6000)throw Error('新故事超过 6000 字，请在文本 AI 中先缩短故事。')
         if(snapshot===draft.text)update({story:result.text})
       }else{
         await submit()
@@ -266,30 +281,83 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
       else message.success('绘本已保存到书架。')
     }catch(e){message.error(reason(e))}finally{setSaving(false)}
   }
-  return <ConfigProvider componentDisabled={saving||thinking}>
-    <div className="row heading"><div><h1>制作绘本</h1><p>先确定故事和插画要求，再让 AI 分镜、写提示词。</p></div>
-      {saved?<Button href="#new">另做一本</Button>:filled&&<Button type="text" disabled={saving||thinking} onClick={async()=>{
-        if(!await modal.confirm({title:'清空当前书稿？',content:'书架上已保存的绘本不会受影响。',okText:'清空书稿',cancelText:'取消',okButtonProps:{danger:true}}))return
-        attach(undefined);update({story:'',title:'',prefix:'',cast:undefined,...artPreferences()},true)
-      }}>清空书稿</Button>}
+  return <>
+    <div className="row heading create-heading">
+      <h1>制作绘本</h1>
+      <Space wrap size={8}>
+        {saved?<Button href="#new">另做一本</Button>:filled&&<Button type="text" disabled={saving||thinking} onClick={async()=>{
+          if(!await modal.confirm({title:'清空当前书稿？',content:'书架上已保存的绘本不会受影响。',okText:'清空书稿',cancelText:'取消',okButtonProps:{danger:true}}))return
+          attach(undefined);update({story:'',title:'',prefix:'',cast:undefined,...artPreferences()},true)
+        }}>清空书稿</Button>}
+        <Button icon={<SettingOutlined/>} disabled={saving||thinking} onClick={()=>setAdvanced(true)}>高级配置</Button>
+        {hasText?<Button type={preview?'default':'primary'} icon={<FileTextOutlined/>} loading={task==='plan'||!!working}
+          disabled={!filled||tooLong||!choice.textModel||saving||thinking} onClick={()=>ai('plan')}>
+          {working?'分镜中':preview?'重新分镜':'AI 写提示词'}
+        </Button>:<Button type="primary" href="#settings/text">配置文本模型</Button>}
+        {preview&&!working&&<>
+        {needsReview&&<Button type="link" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>先检查故事</Button>}
+        {adopted.length!==preview.pages.length&&<Button disabled={needsReview||saving||thinking||changed} onClick={()=>save(false)}>存为草稿</Button>}
+        <Button type="primary" icon={<PictureOutlined/>} disabled={needsReview||thinking||changed||saving||!data.imageProviders.length} loading={saving&&trialPage===undefined} onClick={()=>save(true)}>
+          {adopted.length===preview.pages.length?'保存绘本':'生成绘本'}</Button>
+        {adopted.length<preview.pages.length&&<UsageInfo>
+          由「{imageGroup?.name}」的 {drawing.model} 绘制 {preview.pages.length-adopted.length} 页。已采用的试画直接复用。
+          {reference?'绘制时会附上角色参考图。':''}
+        </UsageInfo>}
+        </>}
+      </Space>
     </div>
-    {saved&&preview&&<Alert className="plan-ready" type="success" showIcon
+    {working&&<Alert type="info" className="plan-ready" showIcon icon={<Spin size="small"/>}
+      title={taskLabel(working)} description="书稿已保存，完成后会在这里显示分镜。可离开页面，稍后从创作任务继续。"/>}
+    <ConfigProvider componentDisabled={saving||thinking}>
+    <div inert={!!working}>
+    {saved&&!working&&preview&&<Alert className="plan-ready" type={needsReview?'warning':'success'} showIcon
       title={'《'+preview.title+'》 · '+preview.pages.length+' 页分镜已保存'}
-      action={<Button size="small" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>检查提示词</Button>}/>}
+      action={<Button size="small" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>{needsReview?'检查故事':'检查提示词'}</Button>}/>}
     <div className="split">
       <Card className="manuscript">
         <Field label="书名" action={!saved&&<Button type="link" size="small" onClick={example}>填入小故事</Button>}>
           <Input aria-label="书名" maxLength={60} value={text.title} placeholder="输入书名，留空自动起名" onChange={e=>update({title:e.target.value})}/>
         </Field>
-        <Field label="故事原文" action={hasText&&!filled&&<Button type="link" disabled={!text.title.trim()||!writer.textModel} loading={task==='write'} onClick={()=>ai('write')}>按书名写新故事</Button>}>
-          <Input.TextArea aria-label="故事原文" value={text.story} maxLength={6000} showCount autoSize={{minRows:9,maxRows:18}}
+        <Field label="故事原文" action={hasText&&!filled&&<Button type="link" disabled={!text.title.trim()||!writer.textModel} loading={task==='write'} onClick={()=>ai('write')}>按书名写故事</Button>}>
+          <Input.TextArea aria-label="故事原文" value={text.story} showCount status={tooLong?'error':undefined} autoSize={{minRows:10,maxRows:15}}
             placeholder="从前，在山脚下有一座小屋……" onChange={e=>update({story:e.target.value})}/>
+          {tooLong&&<p className="error">全文已保留。每册最多 6000 字，请按章节分册后再分镜。</p>}
         </Field>
-        {hasText&&<>
-          <h3 id="story-planning">{filled?'分镜与提示词':'故事创作'} <UsageInfo>
-            {filled?'将故事和插画要求发送给文本服务，写完提示词后等待你选择是否生图。':'按书名与目标读者写故事。'}
-            {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'仅达到长度限制时，自动提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
-          </UsageInfo></h3>
+        {hasText&&<p className="hint" id="story-planning">
+          {filled?'分镜':'写作'} · {filled?choice.textModel:writer.textModel}
+          <UsageInfo>
+            {filled?'将故事和插画要求发给文本服务，按情节分镜并检查故事。写完不会自动生图。':'仅凭书名无法核实具体译本，需要逐字保留时请粘贴原文。'}
+            {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'达到长度限制时提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
+          </UsageInfo>
+        </p>}
+        {task==='plan'?<p className="hint">正在提交书稿…</p>:
+          plan&&!preview?<Alert type="warning" title="故事或插画要求已改动，请重新生成提示词。"
+            action={<Button size="small" onClick={restorePlan}>恢复上次书稿</Button>}/>:
+          !working&&!preview&&<p className="hint">{hasText?'提交后自动保存书稿，分镜完成时会提醒你。':'请先添加文本服务，用于分镜和写提示词。'}</p>}
+        {error&&<Alert type="error" showIcon title={error}/>}
+      </Card>
+      <Card className="options">
+        <PurposeSelect gemini={data.imageProviders.find(p=>p.id===drawing.provider)?.protocol==='gemini'} styles={data.styles} style={text.style} value={drawing.size} onChange={size=>{
+          const next={...drawing,size}
+          draft.choice=next
+          rememberDraft();rememberDrawing(next);setDrawing(next);setError('')
+        }}/>
+        {drawing.size==='1152x2048'&&text.layout!=='float'&&<Button size="small" type="link"
+          onClick={()=>update({layout:'float'})}>用全图浮字，让画面铺满竖屏</Button>}
+        <div className="art-pair">
+          <StyleSelect preferences styles={data.styles} value={text.style} onChange={style=>update({style})}/>
+          <ArtOptions basic preferences style={text.style} data={data} value={text} onChange={update}/>
+        </div>
+        <div className="row">
+          <span className="hint">{reference?'已添加角色参考图':imageGroup?imageGroup.name+' · '+drawing.model:'尚未配置图片服务'}</span>
+          {!preview&&imageGroup&&<Button icon={<PictureOutlined/>} onClick={()=>tryScene(true)}>先试画一张</Button>}
+          {!imageGroup&&<Button href="#settings">配置图片服务</Button>}
+        </div>
+        {advanced&&<Modal open title="高级配置" width={700} onCancel={()=>setAdvanced(false)} mask={{closable:false}}
+          footer={<Button type="primary" onClick={()=>setAdvanced(false)}>完成</Button>}>
+          <p className="hint">调整后立即应用到当前书稿。</p>
+          {hasText&&<>
+          <Divider titlePlacement="start">{filled?'分镜与提示词':'故事创作'}</Divider>
           <TextControls data={data} value={filled?choice:writer} onChange={next=>{
             if(filled)select(next);else chooseWriter(next)
             rememberText(filled?'plan':'write',next)
@@ -300,41 +368,21 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
               options={[{value:0,label:textGroup?.planTokens?'分组设置 · '+textGroup.planTokens+' Token':'自动 · '+planBudget(choice.effort).initial+' Token 起'},
                 ...retryLimits.map(n=>({value:n,label:n+' Token'}))]}/>
           </Field>}
-        </>}
-        <Space wrap>
-          {hasText?<Button type="primary" loading={task==='plan'} disabled={!filled||!choice.textModel||saving||task==='rewrite'} onClick={()=>ai('plan')}>
-            {task==='plan'?'AI 正在分镜并写提示词…':preview?'AI 重新分镜并写提示词':'AI 写提示词'}
-          </Button>:<Button type="primary" href="#settings/text">配置文本模型</Button>}
-          {preview&&!saved&&<Button icon={<FileTextOutlined/>} onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>查看分镜</Button>}
-        </Space>
-        {task==='plan'?<p className="hint">正在提交书稿…</p>:
-          plan&&!preview?<Alert type="warning" title="故事或插画要求已改动，请重新生成提示词。"
-            action={<Button size="small" onClick={restorePlan}>恢复上次书稿</Button>}/>:
-          !preview&&<p className="hint">{hasText?'点击后保存书稿，AI 在后台分镜，写完不会自动生图。':'请先添加文本服务，用于分镜和写提示词。'}</p>}
-        {error&&<Alert type="error" showIcon title={error}/>}
-      </Card>
-      <Card className="options">
-        <h2>{text.title.trim()||preview?.title||'绘本设置'}</h2>
-        <p className="hint">{preview?`共 ${preview.pages.length} 页，每页一幅插图`:'选择适合这个故事的画面风格。'}</p>
-        <PurposeSelect gemini={data.imageProviders.find(p=>p.id===drawing.provider)?.protocol==='gemini'} styles={data.styles} style={text.style} value={drawing.size} onChange={size=>{
-          const next={...drawing,size}
-          draft.choice=next
-          rememberDraft();rememberDrawing(next);setDrawing(next);setError('')
-        }}/>
-        {drawing.size==='1152x2048'&&text.layout!=='float'&&<Button size="small" type="link"
-          onClick={()=>update({layout:'float'})}>用全图浮字，让画面铺满竖屏</Button>}
-        <div className="art-pair">
-          <StyleSelect preferences styles={data.styles} value={text.style} onChange={style=>update({style})}/>
-          <ArtOptions preferences style={text.style} data={data} value={text} onChange={update}/>
-        </div>
-        <details className="art-options"><summary>角色外观{preview?.cast?' · 已提取':'（选填）'}</summary>
+          </>}
+          <Divider titlePlacement="start">画面要求</Divider>
+          <Field label="全书插画要求（选填）">
+            <Input.TextArea aria-label="全书插画要求" placeholder="例如，主角始终围着绿围巾。" maxLength={300}
+              value={text.prefix??''} onChange={e=>update({prefix:e.target.value})} autoSize={{minRows:2,maxRows:5}}/>
+          </Field>
+        <Field label="角色外观（选填）">
           <Input.TextArea aria-label="角色外观" placeholder="小兔：白毛，蓝色背带裤；小熊：红色围巾" maxLength={1200}
             value={text.cast??preview?.cast??''} autoSize={{minRows:2,maxRows:6}}
             onChange={e=>update({cast:e.target.value})}/>
           <p className="hint">用“名字：外观”描述角色，多个角色用分号隔开。AI 分镜会按出场角色补充提示词。</p>
-        </details>
+        </Field>
         {!preview&&plan?.book.cast&&!text.cast&&plan.input.story===text.story&&<Button type="link" size="small"
           onClick={()=>update({cast:plan.book.cast})}>沿用上次分镜的角色外观</Button>}
+        <Divider titlePlacement="start">绘图服务</Divider>
         <DrawingControls data={data} value={drawing} count={preview?.pages.length} onChange={d=>{
           draft.choice=d;rememberDraft();rememberDrawing(d);setDrawing(d)
           if(d.size!==drawing.size)setError('')
@@ -345,50 +393,48 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
             readReference(file).then(saveReference).catch(e=>message.error(reason(e)));return false
           }}><Button disabled={!!adopted.length||saving||thinking}>{reference?'更换参考图':'添加角色参考图'}</Button></Upload>
           {reference&&!adopted.length&&<Button type="text" onClick={()=>saveReference()}>移除</Button>}
-          {!preview&&data.imageProviders.length>0&&<Button icon={<PictureOutlined/>} onClick={()=>tryScene(true)}>先试画一张</Button>}
         </div>
         {adopted.length>0&&<p className="hint">更换参考图前请先取消已采用的试画。</p>}
         <p className="hint">参考图可选，最多 4 MB。{saved?'更改后自动存入这份书稿。':'提交书稿时保存，提交前请留在本页。'}只在试画和正式绘图时发给图片服务。</p>
-        {saved?<p className="hint">已提交的书稿、分镜和保存的提示词都可从书架找回。</p>:<p className="hint">提交前，文字在当前标签页暂存。</p>}
+        </Modal>}
       </Card>
     </div>
-    {preview&&plan&&<Card id="preview" title={'AI 分镜 · '+preview.pages.length+' 页'} extra={<Button onClick={()=>read(true)}>逐页试读</Button>}>
+    {preview&&!working&&plan&&<Card id="preview" title={'AI 分镜 · '+preview.pages.length+' 页'} extra={<Button onClick={()=>read(true)}>逐页试读</Button>}>
       {reading&&<ReadDraft title={preview.title} pages={preview.pages} close={()=>read(false)}/>}
+      {needsReview&&<StoryReview book={preview} busy={thinking||saving} keep={confirmStory} apply={story=>{
+        update({story})
+        message.success('补句已放入故事原文。请检查后重新分镜。')
+        document.querySelector('.manuscript')?.scrollIntoView({behavior:'smooth'})
+      }}/>}
       <div className="row">
         <p className="hint">本次分镜 · {plan.from}</p>
         {textGroup&&<Button size="small" loading={task==='rewrite'} onClick={rewriteAll} disabled={!choice.textModel||thinking||saving}>保留分页，重写全书提示词</Button>}
       </div>
-      {preview.cast&&<p className="cast">人物与场景 · {preview.cast}</p>}
+      {preview.cast&&<Popover title="人物与场景" content={<p className="prompt-info">{preview.cast}</p>}>
+        <Button type="link" size="small">人物与场景</Button>
+      </Popover>}
       {!!plan.edits?.length&&<Alert type="info" title="已编辑的页面将按修改后的提示词绘制。"/>}
       {trials.length>adopted.length&&<p className="hint">每页保留最近一张试画。存稿或生成绘本时只保留已采用的插画，其他试画将清除。</p>}
       {adopted.length>0&&<Alert type={changed?'warning':'success'} showIcon
         title={changed?'绘图设置已变化，请恢复原设置，或取消采用后再生成。':'已采用 '+adopted.length+' 页试画，还需绘制 '+(preview.pages.length-adopted.length)+' 页。'}/>}
-      {preview.pages.map(p=>{
+      <Pages pages={preview.pages}>{p=>{
         const item=trials.find(t=>t.num===p.num)
-        return <div className="excerpt" key={p.num}>
+        return <Card size="small" className="page-card excerpt" key={p.num}>
         <div className="row"><strong>第 {p.num} 页　<Tag>{layouts[p.layout]}</Tag>{plan.edits?.some(e=>e.num===p.num)&&'已编辑'}</strong>
-          <Space wrap>
+          <PromptInfo page={p}/></div>
+          <p className="story-text">{p.text.trim()}</p>
+          <Space wrap className="page-actions">
             {item&&<Button size="small" onClick={()=>viewTrial(item)}>查看试画</Button>}
             {item?.adopted?<><Tag color="green">已采用</Tag><Button size="small" onClick={()=>chooseTrial(item)}>取消采用</Button></>:<>
               <Button size="small" onClick={()=>edit(p)}>编辑提示词</Button>
-              {data.imageProviders.length>0&&<Button size="small" loading={trialPage===p.num} onClick={()=>trial(p)}>{item?'重新试画本页':'试画本页'}</Button>}
+              {data.imageProviders.length>0&&<Button size="small" disabled={needsReview||saving||thinking} loading={trialPage===p.num} onClick={()=>trial(p)}>{item?'重新试画本页':'试画本页'}</Button>}
             </>}
-          </Space></div>
-        {trialPage===p.num&&<TrialStatus provider={drawing.provider}/>}
-        <p>{p.text.trim()}</p>
-        <details open><summary>插画提示词</summary><p>{p.prompt}</p></details>
-        <details><summary>共读小问题</summary><p>{p.question}</p></details>
-      </div>})}
-      <Space wrap className="actions">
-        {adopted.length!==preview.pages.length&&<Button disabled={saving||thinking||changed} onClick={()=>save(false)}>存为草稿</Button>}
-        <Button type="primary" icon={<PictureOutlined/>} disabled={thinking||changed||saving||!data.imageProviders.length} loading={saving&&trialPage===undefined} onClick={()=>save(true)}>
-          {adopted.length===preview.pages.length?'全部采用，保存绘本':'生成绘本'}</Button>
-        {adopted.length<preview.pages.length&&<UsageInfo>
-          由「{imageGroup?.name}」的 {drawing.model} 绘制 {preview.pages.length-adopted.length} 页。已采用的试画直接复用。
-          {reference?'绘制时会附上角色参考图。':''}
-        </UsageInfo>}
-      </Space>
+          </Space>
+          {trialPage===p.num&&<TrialStatus provider={drawing.provider}/>}
+        </Card>
+      }}</Pages>
     </Card>}
+    </div>
     {editing&&preview&&plan&&<PageEditor data={data} page={editing} choice={choice} cast={preview.cast} pages={preview.pages}
       style={preview.style} size={drawing.size} audience={text.audience} prefix={text.prefix} layout={text.layout} close={()=>edit(undefined)}
       save={async({num,text,prompt})=>{
@@ -420,5 +466,6 @@ function Editor({data,refresh,saved}:Props & {saved?:Stored}){
         onChange={e=>checkReference(e.target.checked)}>采用本页时，同时用作其余页的角色参考图</Checkbox>}
       {!adopted.length&&<p className="hint">单独用作角色参考图时，本页仍需重新绘制。</p>}
     </Modal>}
-  </ConfigProvider>
+    </ConfigProvider>
+  </>
 }

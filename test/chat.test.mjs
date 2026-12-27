@@ -183,6 +183,8 @@ test('制作页草稿保留标题、正文与已有画风，刷新可还原，�
   t.after(()=>{delete globalThis.sessionStorage})
   const a=await import('../frontend/src/features/draft.ts?first')
   a.draft.text.style=2
+  a.draft.text.prefix='只适合上一件作品的场景'
+  a.draft.text.cast='上一稿的人物'
   a.importStory(title,content)
   const {draft,clearDraft}=await import('../frontend/src/features/draft.ts?reload')
   assert.deepEqual(draft.text,{title,story:content,style:2})

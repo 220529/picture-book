@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {wrapText,splitLines} from '../frontend/src/features/storyCards.ts'
+import {wrapText,splitLines,renderSheet,sheets} from '../frontend/src/features/storyCards.ts'
 import {textSpots} from '../shared/floatText.ts'
 import {StoryZip} from '../frontend/src/shared/zip.ts'
 
@@ -46,6 +46,39 @@ test('全图浮字避开复杂纹理和右下操作区，适配深浅背景，�
   tone=null
   assert.deepEqual(place(),[])
   assert.deepEqual(textSpots({},300,200,text.repeat(10),20),[])
+})
+
+test('手机图文封面只写书名，内页只写正文，浮字、图下和留白不足时都不加页脚',async t=>{
+  let readable=true
+  globalThis.Image=class {naturalWidth=1080;naturalHeight=1920;async decode(){}}
+  globalThis.document={createElement(){
+    const text=[]
+    const context={
+      save(){},restore(){},beginPath(){},rect(){},clip(){},fillRect(){},drawImage(){},
+      fillText(value){text.push(value)},
+      measureText:s=>({width:Array.from(s).length*56}),
+      getImageData(x,y,w,h){
+        if(!readable)throw Error('无法读取像素')
+        return {data:new Uint8ClampedArray(w*h*4).fill(255)}
+      }
+    }
+    return {dataset:{},text,getContext:()=>context}
+  }}
+  t.after(()=>{delete globalThis.Image;delete globalThis.document})
+  const book={id:'pond',title:'小蝌蚪找妈妈',pages:[{num:1,image:'pond.png',text:'小蝌蚪游过了荷叶。'}]}
+  const cards=sheets(book,0)
+  for(const height of [1440,1920]){
+    for(const mode of ['浮字','图下','回退']){
+      readable=mode!=='回退'
+      const layout={floating:mode!=='图下',fill:true,positions:{}}
+      for(const [i,expected] of [book.title,book.pages[0].text].entries()){
+        const canvas=await renderSheet(book,cards,i,height,layout)
+        assert.equal(canvas.text.join(''),expected)
+        if(mode==='浮字')assert(Number(canvas.dataset.positions)>0)
+        if(mode==='回退')assert.equal(canvas.dataset.positions,'0')
+      }
+    }
+  }
 })
 
 test('交付包只接收约定格式的相对文件名，目录和条目数可核对',async()=>{

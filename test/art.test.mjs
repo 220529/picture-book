@@ -130,8 +130,8 @@ async function sampleBook(t,count){
   const calls=[]
   const f=await fixture(t,async (url,key,body)=>{
     if(url.pathname.endsWith('responses')){
-      const pages=Array.from({length:count},(_,i)=>({end:i+1,prompt:'插画 '+(i+1)}))
-      return reply({output_text:JSON.stringify({pages})})
+      const pages=Array.from({length:count},(_,i)=>({end:i+1,link:'扑通！',prompt:'插画 '+(i+1)}))
+      return reply({output_text:JSON.stringify({opening:'扑通！',ending:'扑通！',pages})})
     }
     if(url.pathname.endsWith('/edits')){
       assert(Buffer.from(body).includes(Buffer.from(pixel,'base64')))

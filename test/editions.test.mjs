@@ -17,7 +17,7 @@ async function setup(t,connect){
   return {f,id,provider,first,change:{id,textProvider,style:1}}
 }
 
-test('换画风保留文字、页序与共读问题，单独存草稿，不带旧图或参考图，同名故事仍各自独立',async t=>{
+test('换画风保留文字与页序，单独存草稿，不带旧图或参考图，同名故事仍各自独立',async t=>{
   const calls=[]
   const {f,id,first,change}=await setup(t,async(url,key,body)=>{
     calls.push(url.pathname)
@@ -38,7 +38,7 @@ test('换画风保留文字、页序与共读问题，单独存草稿，不带�
   assert.equal(detail.book.source,first.source)
   assert.match(detail.book.style,/温柔水彩/)
   assert.deepEqual(detail.book.pages.map(p=>p.prompt),newPrompts)
-  assert(detail.book.pages.every((p,i)=>!p.image&&p.text===first.pages[i].text&&p.question===first.pages[i].question))
+  assert(detail.book.pages.every((p,i)=>!p.image&&p.text===first.pages[i].text&&!('question' in p)))
   assert.deepEqual(await f.complete(id),first)
   const groups=groupShelf((await f.api('home')).shelf)
   assert.equal(groups.length,2)
@@ -68,69 +68,91 @@ test('换画风保留文字、页序与共读问题，单独存草稿，不带�
   assert.equal(href,'/books/'+next.id+'/index.html#p2')
 })
 
-test('删除仅作用于确认的版本，重启后可恢复，整组删除和同名书相互独立',async t=>{
+test('详情页删除只处理确认的版本，重启后书库不保留记录，其他画风和同名书不受影响',async t=>{
   const {f,id,first,change}=await setup(t,async url=>url.pathname.endsWith('responses')?sceneReply():reply(picture))
   const {id:next}=await f.api('books/restyle',change)
   const {id:other}=await f.api('create',story)
-  const trash=ids=>f.api('books/trash',{id,ids})
-  await assert.rejects(trash([id,other]),/版本/)
-  await trash([id])
-  await assert.rejects(f.api('book/'+id),/回收站/)
-  await assert.rejects(f.api('draw',{id,page:1}),/回收站/)
+  const remove=ids=>f.api('books/remove',{id,ids})
+  await assert.rejects(remove([id,other]),/版本/)
+  assert.deepEqual(await remove([id]),{count:1})
+  await assert.rejects(f.api('book/'+id),/未找到/)
+  await assert.rejects(f.api('draw',{id,page:1}),/未找到/)
   assert.notEqual((await f.send('/books/'+id+'/'+first.pages[0].image)).status,200)
-  assert.equal((await f.api('book/'+next)).editions.length,1)
   await f.restart()
-  assert.equal((await f.api('home')).trash[0].id,id)
-  await f.api('books/restore',{id})
-  assert.deepEqual(await f.complete(id),first)
-  assert.equal((await f.api('book/'+next)).editions.length,2)
-  await trash([id,next])
-  const home=await f.api('home')
-  assert.equal(home.trash.length,2)
-  assert.deepEqual(home.shelf.map(b=>b.id),[other])
-  await f.api('books/restore',{id:next})
-  assert.equal((await f.api('book/'+next)).editions.length,1)
-})
-
-test('清空回收站只移除确认过的版本和应用文件，保留同故事在架版本和自行添加的文件',async t=>{
-  const {f,id,first,change}=await setup(t,async url=>url.pathname.endsWith('responses')?sceneReply():reply(picture))
-  const {id:next}=await f.api('books/restyle',change)
-  const folder=f.library.directory(id)
-  await writeFile(join(folder,'私人笔记.txt'),'保留')
-  await f.api('books/trash',{id,ids:[id]})
-  const {trash:versions}=await f.api('home')
-  const empty=versions=>f.api('books/empty-trash',{versions})
-  await assert.rejects(empty([]),/重新确认/)
-  await assert.rejects(empty([{...versions[0],id:next}]),/重新确认/)
-  await assert.rejects(empty([{...versions[0],removed:versions[0].removed+1}]),/重新确认/)
-  await f.api('books/restore',{id})
-  await assert.rejects(empty(versions),/重新确认/)
-  assert.deepEqual(await f.complete(id),first)
-  await f.api('books/trash',{id,ids:[id]})
-  assert.deepEqual(await empty((await f.api('home')).trash),{count:1})
-  await f.restart()
-  assert.deepEqual((await f.api('home')).trash,[])
-  assert.deepEqual(await readdir(folder),['私人笔记.txt'])
   assert.equal((await f.api('book/'+next)).editions.length,1)
   assert.equal(f.library.hasReference(id),false)
-  await assert.rejects(f.api('books/restore',{id}),/回收站内容已变化/)
-  await assert.rejects(f.api('book/'+id),/未找到/)
+  const {id:third}=await f.api('books/restyle',{...change,id:next,style:0})
+  await f.api('books/remove',{id:next,ids:[next,third]})
+  const home=await f.api('home')
+  assert(!('trash' in home))
+  assert.deepEqual(home.shelf.map(b=>b.id),[other])
+  assert.equal((await f.send('/api/books/restore',{id})).status,404)
+  assert.equal((await f.send('/api/books/empty-trash',{})).status,404)
 })
 
-test('清空遇到异常目录会回滚，不能跟随链接删除其他文件',async t=>{
+test('跨故事批量删除只移动选中版本的离线文件与历次配图，错误或过期选择整批回滚',async t=>{
+  const {f,id,first,change}=await setup(t,async url=>url.pathname.endsWith('responses')?sceneReply():reply(picture))
+  const {id:next}=await f.api('books/restyle',change)
+  const {id:other}=await f.api('create',story)
+  const {id:sameName}=await f.api('create',story)
+  const folder=f.library.directory(id),name=f.library.folderName(id)
+  await f.api('draw',{id,page:1})
+  const latest=await f.complete(id)
+  await writeFile(join(folder,'私人笔记.txt'),'保留')
+  const batch=ids=>f.api('books/remove-batch',{ids})
+  for(const invalid of [undefined,[],id,[null],[other,other],[id,'unknown']])
+    await assert.rejects(batch(invalid),/重新选择|书架内容/)
+  assert.deepEqual(f.trashed,[])
+  assert.deepEqual(await batch([id,other]),{count:2})
+  await assert.rejects(batch([next,sameName,id]),/书架内容/)
+  await f.restart()
+  assert.deepEqual(new Set((await f.api('home')).shelf.map(b=>b.id)),new Set([next,sameName]))
+  assert.equal(f.trashed.length,1)
+  assert.equal((await readdir(f.trashed[0])).length,2)
+  assert.deepEqual(await readdir(folder),['私人笔记.txt'])
+  const files=await readdir(join(f.trashed[0],name))
+  for(const file of ['book.json','index.html','story.txt',first.pages[0].image,...latest.pages.map(p=>p.image)])assert(files.includes(file))
+  for(const table of ['pages','book_references','book_folders','draw_jobs','book_drawing','pending_exports'])
+    assert.equal(f.db.prepare('SELECT count(*) AS n FROM '+table+' WHERE book=?').get(id).n,0)
+})
+
+test('系统废纸篓拒绝接收时整批文件和书库记录都恢复',async t=>{
   const f=await fixture(t)
-  for(let i=0;i<2;i++){
-    const {id}=await f.api('create',story)
-    await f.api('books/trash',{id,ids:[id]})
-  }
-  const {trash:versions}=await f.api('home')
-  const [a,b]=versions.map(v=>f.library.directory(v.id))
+  const ids=[(await f.api('create',story)).id,(await f.api('create',story)).id]
+  f.library.sendToTrash=()=>{throw Error('denied')}
+  await assert.rejects(f.api('books/remove-batch',{ids}))
+  assert.equal((await f.api('home')).shelf.length,2)
+  assert.equal((await readdir(join(f.root,'books'))).length,2)
+  for(const id of ids)assert.equal(await readFile(join(f.library.directory(id),'story.txt'),'utf8'),story.story)
+})
+
+test('批量删除时新启动的换画风任务会阻止整批删除',async t=>{
+  const started=Promise.withResolvers(),gate=Promise.withResolvers()
+  const {f,id,change}=await setup(t,async url=>{
+    if(!url.pathname.endsWith('responses'))return reply(picture)
+    started.resolve()
+    await gate.promise
+    return sceneReply()
+  })
+  const other=await f.api('create',story)
+  const pending=f.api('books/restyle',change)
+  try{
+    await started.promise
+    await assert.rejects(f.api('books/remove-batch',{ids:[other.id,id]}),/换画风/)
+    assert.deepEqual(f.trashed,[])
+  }finally{gate.resolve();await pending}
+})
+
+test('删除时遇到异常目录会回滚，不能跟随链接删除其他文件',async t=>{
+  const f=await fixture(t)
+  const ids=[(await f.api('create',story)).id,(await f.api('create',story)).id]
+  const [a,b]=ids.map(id=>f.library.directory(id))
   const before=await readFile(join(a,'book.json'),'utf8')
   const {rename}=await import('node:fs/promises')
   await rename(join(b,'index.html'),join(b,'copy.html'))
   await symlink(join(a,'story.txt'),join(b,'index.html'))
-  await assert.rejects(f.api('books/empty-trash',{versions}),/异常文件/)
-  assert.deepEqual((await f.api('home')).trash,versions)
+  await assert.rejects(f.api('books/remove-batch',{ids}),/异常文件/)
+  assert.equal((await f.api('home')).shelf.length,2)
   assert.equal(await readFile(join(a,'book.json'),'utf8'),before)
   assert.equal(await readFile(join(a,'story.txt'),'utf8'),story.story)
 })
@@ -161,7 +183,12 @@ test('整本重画校验页数、任务和未决页，禁止删除在绘版，�
   await assert.rejects(f.api('draw',{...options,count:1}),/页数/)
   await assert.rejects(f.api('draw',{...options,after:0}),/更新/)
   await f.api('draw',options)
-  try{await assert.rejects(f.api('books/trash',{id,ids:[id]}),/进行中/)}finally{gate.resolve()}
+  try{
+    const other=await f.api('create',story)
+    await assert.rejects(f.api('books/remove',{id,ids:[id]}),/进行中/)
+    await assert.rejects(f.api('books/remove-batch',{ids:[other.id,id]}),/进行中/)
+    assert.deepEqual(f.trashed,[])
+  }finally{gate.resolve()}
   const done=await f.complete(id)
   assert.deepEqual(requests,first.pages.map(p=>p.prompt))
   assert.notEqual(done.pages[0].image,first.pages[0].image)

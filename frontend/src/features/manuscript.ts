@@ -1,6 +1,7 @@
 import {api,type Drawing,type Home,type Manuscript,type ManuscriptTask} from '../api/index.ts'
 import {drawIssue} from '../shared/options.ts'
 import {currentPreview,type Draft,type PromptPlan} from './draft.ts'
+import {storyNeedsReview} from '../../../shared/storyReview.ts'
 import type {TextChoice} from '../shared/catalog'
 
 export type PageTrial={ticket:string;num:number;adopted:number;model:string;provider:string;size?:string;quality?:string}
@@ -27,6 +28,7 @@ type Creation={
 export async function createBook(data:Home,{text,drawing,plan,draw,reference,adopted,manuscript}:Creation){
   const preview=currentPreview(plan,text,drawing.size)
   if(!preview)throw Error('书稿或画幅有改动，请先打开书稿检查分镜。')
+  if(storyNeedsReview(preview))throw Error('请打开书稿，先检查故事的开头、衔接和结尾。')
   const group=data.imageProviders.find(p=>p.id===drawing.provider)
   if(draw){
     const issue=drawIssue(group,drawing,data.drawLimits.max)

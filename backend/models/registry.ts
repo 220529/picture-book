@@ -76,8 +76,8 @@ export class ProviderRegistry {
 
   image(id: string, model?: string, config: Config = readAuth(this.file)): ImageProvider {
     const row = connection(config, config.image.providers.find(row => row.id === id))
-    if (!row) throw new Notice('请在模型设置里添加中转或重新选择服务分组。')
-    if (!row.key) throw new Notice('请在模型设置中为这组服务填写 Key。')
+    if (!row) throw new Notice('请在「设置」里添加中转或重新选择服务分组。')
+    if (!row.key) throw new Notice('请在「设置」中为这组服务填写 Key。')
     return { id, protocol:imageProtocol(row.protocol), limit: groupLimit(row.limit), ...settings({ ...row, model: model ?? row.model }) }
   }
 
@@ -92,7 +92,7 @@ export class ProviderRegistry {
 
   text(id?: string, config: Config = readAuth(this.file)): TextProvider {
     const row = connection(config, config.text.providers.find(row => row.id === (id ?? config.text.default)))
-    if (!row) throw new Notice('请在模型设置中选择可用的文本模型。')
+    if (!row) throw new Notice('请在「设置」中选择可用的文本模型。')
     return { id: row.id, ...settings(row), protocol: textProtocol(row.protocol), ...textOptions(row) }
   }
 

@@ -9,7 +9,7 @@ const sample=(textProvider,title='雨伞')=>({
   id:randomUUID(),text:{title,story:title+'落在草地上。',audience:2,style:1},
   choice:{size:'1536x1024',automatic:true,concurrency:20},target:{textProvider,textModel:'story-demo',effort:'high'}
 })
-const result=prompt=>reply({output_text:JSON.stringify({pages:[{end:1,prompt}]})})
+const result=prompt=>reply({output_text:JSON.stringify({opening:'落在草地上',ending:'落在草地上。',pages:[{end:1,prompt}]})})
 const open=(f,id)=>f.api('manuscripts/open',{id})
 async function done(f,id){
   for(let i=0;i<100;i++){
@@ -35,7 +35,12 @@ test('两个同组分镜并行，第三本排队，切菜单可查，聊天独�
   const drafts=['甲','乙','丙'].map(name=>sample(id,name))
   drafts[0].reference='data:image/png;base64,'+pixel
   try{
-    for(const d of drafts)await f.api('manuscripts/start',d)
+    for(const [index,d] of drafts.entries()){
+      const receipt=await f.api('manuscripts/start',d)
+      assert.equal(receipt.task.id,d.id)
+      assert.equal(receipt.task.state,index===2?'queued':'running')
+      assert(!JSON.stringify(receipt).includes(pixel))
+    }
     await f.api('manuscripts/start',drafts[0])
     const {manuscripts}=await f.api('home')
     assert.equal(calls,2)
@@ -232,10 +237,64 @@ test('确认成书与关闭书稿一同提交，同一书稿重复确认不重�
   assert.equal(paints,1)
 })
 
-test('清空多版时一并处理书稿关联，已结束的书稿不能重交生成',async t=>{
+test('故事缺口在重写插画和重启后仍保留，试画和生成均须先处理，确认原文只对该版有效',async t=>{
+  let plans=0
+  const images=[]
+  const addition='雨伞回到了主人的手里。'
+  const f=await fixture(t,async(url,key,body)=>{
+    if(url.pathname.endsWith('/responses')){
+      if(++plans===1)return reply({output_text:JSON.stringify({opening:'雨伞',ending:{reason:'后来谁捡到了伞？',addition},
+        pages:[{end:1,prompt:'小雨伞'}]})})
+      return reply({output_text:JSON.stringify({pages:[{num:1,prompt:'画一把黄伞'}]})})
+    }
+    images.push(body)
+    return reply(picture)
+  })
+  const d=sample((await f.api('configure',writer)).id)
+  const provider=(await f.api('configure',config)).id
+  await f.api('manuscripts/start',d)
+  const original=await done(f,d.id)
+  assert.equal(plans,1)
+  assert.equal(original.plan.book.source,d.text.story)
+  assert.equal(original.plan.book.storyNotes[0].addition,addition)
+  const home=await f.api('home')
+  assert.equal(home.manuscripts[0].storyIssues,1)
+  assert(!JSON.stringify(home).includes(addition))
+  const prior={id:d.id,revision:original.task.revision}
+  await f.api('manuscripts/start',{...d,...prior,rewrite:true})
+  await done(f,d.id)
+  await f.restart()
+  const {task,plan}=await open(f,d.id)
+  assert.equal(task.state,'ready')
+  assert.deepEqual(plan.book.storyNotes,original.plan.book.storyNotes)
+  const ref={id:d.id,revision:task.revision}
+  const body={...d.text,size:d.choice.size,provider,draw:true,count:1,outline:plan.book.outline,
+    edits:plan.edits,manuscript:ref,storyNotes:[]}
+  await assert.rejects(f.api('create',body),/检查故事/)
+  await assert.rejects(f.api('manuscripts/trial',{...ref,num:1,choice:{...d.choice,provider}}),/检查故事/)
+  await assert.rejects(f.api('manuscripts/confirm-story',prior),/更新/)
+  assert.equal(images.length,0)
+  const accepted=await f.api('manuscripts/confirm-story',ref)
+  assert.equal(accepted.revision,ref.revision+1)
+  assert.deepEqual(accepted.plan.book.storyNotes,[])
+  assert.equal(accepted.plan.book.source,d.text.story)
+  assert.equal((await f.api('home')).manuscripts[0].storyIssues,0)
+  await assert.rejects(f.api('create',body),/书稿已变化/)
+  body.manuscript={id:d.id,revision:accepted.revision}
+  await assert.rejects(f.api('create',{...body,story:'雨伞挂在树梢上。'}),/重新分镜/)
+  await assert.rejects(f.api('create',{...body,outline:{pages:[{end:2,prompt:'旧'}]}}),/重新分镜/)
+  const {id}=await f.api('create',body)
+  await f.complete(id)
+  assert.equal(plans,2)
+  assert.equal(images.length,1)
+  assert(!images[0].includes(addition))
+  assert(images[0].includes('画一把黄伞'))
+})
+
+test('批量删除时一并处理书稿关联，已结束的书稿不能重交生成',async t=>{
   const f=await fixture(t,async()=>result('小兔捧着花'))
   const {id:textProvider}=await f.api('configure',writer)
-  const books=[]
+  const books=[],ids=[]
   for(const title of ['花园','草坡']){
     const d=sample(textProvider,title)
     await f.api('manuscripts/start',d)
@@ -243,14 +302,12 @@ test('清空多版时一并处理书稿关联，已结束的书稿不能重交�
     const body={...d.text,outline:plan.book.outline,manuscript:{id:d.id,revision:task.revision}}
     const {id}=await f.api('create',body)
     books.push(body)
-    await f.api('books/trash',{id,ids:[id]})
+    ids.push(id)
   }
-  const {trash:versions}=await f.api('home')
-  await assert.rejects(f.api('books/empty-trash',{versions:versions.slice(1)}),/重新确认/)
-  assert.equal((await f.api('books/empty-trash',{versions})).count,2)
+  assert.equal((await f.api('books/remove-batch',{ids})).count,2)
   await f.restart()
   const home=await f.api('home')
-  assert.deepEqual([home.shelf,home.manuscripts,home.trash],[[],[],[]])
+  assert.deepEqual([home.shelf,home.manuscripts],[[],[]])
   for(const book of books)await assert.rejects(f.api('create',book),/先确认书稿/)
   assert.equal(f.db.prepare('PRAGMA foreign_key_check').all().length,0)
 })

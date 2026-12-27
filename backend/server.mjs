@@ -15,9 +15,9 @@ import { createHttpServer } from './http/server.mjs'
 const storage = fileURLToPath(new URL('../data/library/', import.meta.url))
 
 // 每个服务实例独立持有书库、配置和队列。测试从这里注入临时目录和模拟中转。
-export function build({root = storage, connect} = {}) {
+export function build({root = storage, connect, sendToTrash} = {}) {
   const authFile = join(root, 'auth.json')
-  const library = new Library(root)
+  const library = new Library(root,sendToTrash)
   const providers = new ProviderRegistry(authFile)
   const images = createImageClient(connect)
   const queue = new DrawQueue(library.tasks, images)

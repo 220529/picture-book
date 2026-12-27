@@ -1,8 +1,9 @@
 import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import {mkdtemp,rm} from 'node:fs/promises'
+import {renameSync} from 'node:fs'
+import {basename,join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
 import {Readable,duplexPair} from 'node:stream'
 import {request} from 'node:http'
 import {build} from '../backend/server.mjs'
@@ -14,7 +15,7 @@ export function reviewed(source){
   let end=0
   const pages=source.split('\n\n').map((paragraph,i)=>{
     end+=storyUnits(paragraph).length
-    return {end,prompt:'测试分镜 '+(i+1),question:'你看见了什么？'}
+    return {end,prompt:'测试分镜 '+(i+1)}
   })
   return {story:source,outline:{pages}}
 }
@@ -42,12 +43,18 @@ async function fixture(t,connect,beforeOpen){
   const root=await mkdtemp(join(tmpdir(),'picture-book-test-'))
   const file=join(root,'auth.json')
   let server,origin,library
+  const trashed=[]
+  function sendToTrash(folder){
+    const target=join(root,basename(folder))
+    renameSync(folder,target)
+    trashed.push(target)
+  }
   async function close(){
     if(server)await new Promise(r=>server.close(r))
   }
   async function restart(){
     await close()
-    const app=build({root,connect})
+    const app=build({root,connect,sendToTrash})
     library=app.library
     server=app.server.listen(0,'127.0.0.1')
     try{await once(server,'listening')}
@@ -78,7 +85,7 @@ async function fixture(t,connect,beforeOpen){
     }
     throw Error('任务未结束')
   }
-  return {api,send,restart,root,complete,file,get library(){return library},get db(){return library.db}}
+  return {api,send,restart,root,trashed,complete,file,get library(){return library},get db(){return library.db}}
 }
 
 export {fixture,story,config,pixel,picture,reply}

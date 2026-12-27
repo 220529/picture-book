@@ -2,7 +2,7 @@
 export class Notice extends Error {}
 // 只有服务明确报告输出被截断，整书分镜才可以用更高上限重试。
 export class TextLengthLimit extends Notice {}
-// 只有中转明确拒绝的图片请求，才能随下一次手动续画一起提交。
+// 中转明确拒绝的请求可直接续画。结果不明的请求要按原任务编号确认。
 export class ImageRejected extends Notice {}
 
 export function friendly(error: unknown): string {

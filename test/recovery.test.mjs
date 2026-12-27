@@ -171,7 +171,7 @@ test('离线文件写入失败时保留已提交的图片，可单独修复导�
 test('新建书库只允许一个写入实例，重复打开不接管任务', async t => {
   const f = await fixture(t,()=>assert.fail())
   const {id}=await f.api('create',story)
-  assert.equal(f.db.prepare('PRAGMA user_version').get().user_version,5)
+  assert.equal(f.db.prepare('PRAGMA user_version').get().user_version,6)
   assert.equal((await f.complete(id)).source,story.story)
   assert.throws(()=>new Library(f.root),/正在使用/)
   assert.equal((await f.api('book/'+id)).task,undefined)

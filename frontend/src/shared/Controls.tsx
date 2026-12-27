@@ -1,5 +1,5 @@
 import {useState,type ReactNode} from 'react'
-import {Alert,App,AutoComplete,Button,Input,InputNumber,Select,Tooltip,Switch} from 'antd'
+import {Alert,App,AutoComplete,Button,Collapse,Input,InputNumber,Select,Tooltip,Switch} from 'antd'
 import {CloudDownloadOutlined,InfoCircleOutlined} from '@ant-design/icons'
 import {api,reason,type Art,type Drawing,type Home,type Service,type ServiceInput} from '../api'
 import {useCatalog,type Catalog,type TextChoice} from './catalog'
@@ -12,7 +12,7 @@ export function Field({label,action,children,hint}:{label:ReactNode;action?:Reac
   return <div className="field"><div className="row"><strong>{label}</strong>{action}</div>
     {children}{hint&&<div className="hint">{hint}</div>}</div>
 }
-export function ArtOptions({data,style,value,onChange,preferences}:{data:Home;style:number;value:Art;onChange:(value:Art)=>void;preferences?:boolean}){
+export function ArtOptions({data,style,value,onChange,preferences,basic}:{basic?:boolean;data:Home;style:number;value:Art;onChange:(value:Art)=>void;preferences?:boolean}){
   return <>
     <LayoutSelect styles={data.styles} style={style} value={value.layout??'auto'} preferences={preferences} onChange={layout=>onChange({layout})}/>
     <Field label="目标读者" hint={data.ageHints[value.audience??data.defaultAudience]}>
@@ -23,11 +23,11 @@ export function ArtOptions({data,style,value,onChange,preferences}:{data:Home;st
       <Select aria-label="创作程度" value={value.freedom??'balanced'} onChange={freedom=>onChange({freedom})}
         options={[{value:'faithful',label:'忠于原文'},{value:'balanced',label:'适度发挥'},{value:'creative',label:'自由创作'}]}/>
     </Field>
-    <details className="art-options"><summary>全书插画要求{value.prefix?.trim()?' · 已设置':'（选填）'}</summary>
+    {!basic&&<Collapse ghost className="art-options" items={[{key:'prefix',label:'全书插画要求'+(value.prefix?.trim()?' · 已设置':'（选填）'),children:<>
       <Input.TextArea aria-label="全书插画要求" placeholder="例如，主角始终围着绿围巾。天色从浅蓝逐渐变成金黄。" value={value.prefix??''}
         onChange={e=>onChange({prefix:e.target.value})} maxLength={300} autoSize={{minRows:2,maxRows:5}}/>
       <p className="hint">每页都遵守这些要求。留空时，按故事自动设计构图。</p>
-    </details>
+    </>}]}/>}
   </>
 }
 function Fetch({load}:{load:()=>Promise<Catalog>}){
@@ -71,7 +71,7 @@ export function Effort({value,levels,onChange,protocol}:{value:string;levels?:st
   const names:Record<string,string>={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'更高',max:'最高'}
   const presets=protocol==='deepseek'?['none','low','high','max']:['none','minimal','low','medium','high','xhigh','max']
   const options=Array.isArray(levels)&&levels.length?levels:presets
-  return <Field label={<>推理深度 <Tooltip trigger={['hover','focus','click']} title="可用推理深度取决于模型和服务商，留空使用模型默认设置。">
+  return <Field label={<>推理深度 <Tooltip title="可用推理深度取决于模型和服务商，留空使用模型默认设置。">
     <Button type="text" size="small" aria-label="推理深度说明" icon={<InfoCircleOutlined/>}/>
   </Tooltip></>}>
     <AutoComplete aria-label="推理深度" allowClear value={value} placeholder="模型默认"
@@ -113,7 +113,7 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
       <ModelSelect key={value.provider} value={value.model} onChange={model=>onChange({...value,model})}
         group={group} source={()=>({id:group?.id})}/>
     </div>
-    <details className="draw-options"><summary>画幅、画质和并发 · {sizes[value.size as keyof typeof sizes]??'默认'} · {value.automatic?'自动':value.concurrency+' 页'}</summary>
+    <div className="draw-options">
       <div className="pair">
         <Field label="画幅"><Select aria-label="画幅" value={value.size||'auto'} onChange={size=>onChange({...value,size})}
           options={Object.entries(sizes).map(([value,label])=>({value,label}))}/></Field>
@@ -126,7 +126,7 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
           value={value.concurrency} onChange={n=>onChange({...value,concurrency:n??0})}/>}
       </Field>
       <p className="hint">可用尺寸、画质和价格取决于所选服务。参数不支持时可选模型默认。</p>
-    </details>
+    </div>
     {issue&&<Alert type="warning" title={issue} showIcon/>}
   </>
 }

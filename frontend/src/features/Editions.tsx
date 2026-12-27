@@ -1,15 +1,16 @@
-import {useState} from 'react'
+import {useState,type ReactNode} from 'react'
 import {Alert,App,Button,ConfigProvider,Dropdown,Modal,Select,Space} from 'antd'
 import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined} from '@ant-design/icons'
 import {api,reason,type Detail,type Home} from '../api'
 import {TextControls,StyleSelect} from '../shared/Controls'
 import {UsageInfo} from '../shared/UsageInfo'
 import {textChoice,rememberText} from '../shared/catalog'
+import {forgetEdition} from '../shared/reading'
 import {editionOptions} from '../shared/options'
 
-type Props={detail:Detail;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
+type Props={controls:ReactNode;detail:Detail;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
 
-export function Editions({detail,data,busy,canRedraw,redraw,refresh}:Props){
+export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Props){
   const {book,editions}=detail
   const {message,modal}=App.useApp()
   const [choice,select]=useState(()=>textChoice(data,'plan'))
@@ -27,13 +28,15 @@ export function Editions({detail,data,busy,canRedraw,redraw,refresh}:Props){
     const ids=all?editions.map(e=>e.id):[book.id]
     if(!await modal.confirm({
       title:all?'删除《'+book.title+'》的全部 '+ids.length+' 个版本？':'删除《'+book.title+'》的「'+name+'」版？',
-      content:'移入回收站后可以恢复，本机文件会保留。'+(!all&&multiple?'其他画风不受影响。':''),
-      okText:'移入回收站',okButtonProps:{danger:true},cancelText:'取消'
+      content:'绘本文件将移入系统废纸篓，应用内无法恢复。'+(!all&&multiple?'其他画风不受影响。':''),
+      okText:'移入废纸篓',autoFocusButton:'cancel',okButtonProps:{danger:true},cancelText:'取消'
     }))return
     setWorking(true)
     try{
-      await api('books/trash',{id:book.id,ids})
-      message.success('已移入回收站')
+      await api('books/remove',{id:book.id,ids})
+      const story=data.shelf.find(row=>row.id===book.id)?.storyId??book.id
+      for(const id of ids)forgetEdition(story,id)
+      message.success('已移入系统废纸篓')
       location.hash='shelf'
       refresh()
     }catch(e){message.error(reason(e));setWorking(false)}
@@ -55,13 +58,14 @@ export function Editions({detail,data,busy,canRedraw,redraw,refresh}:Props){
   return <>
     <div className="row editions">
       {multiple?<Select aria-label="切换画风版本" options={options} value={book.id} disabled={working}
-        onChange={id=>{location.hash='book/'+id}}/>:<strong>插画版本</strong>}
+        onChange={id=>{location.hash='book/'+id}}/>:<strong>书页管理</strong>}
       <Space wrap>
+        {controls}
         <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show(true)}}>换画风做新版</Button>
         <Dropdown trigger={['click']} disabled={blocked} menu={{items:[
           {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined/>},
           {type:'divider'},
-          {key:'trash',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined/>},
+          {key:'remove',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined/>},
           ...(multiple?[{key:'all',label:'删除全部版本',danger:true,icon:<DeleteOutlined/>}]:[])
         ],onClick:({key})=>key==='redraw'?redraw():void remove(key==='all')}}>
           <Button disabled={blocked} aria-label="管理绘本" icon={<MoreOutlined/>}>更多</Button>

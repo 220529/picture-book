@@ -43,10 +43,14 @@ export function clearDraft(){
   try{sessionStorage.removeItem(key)}catch{}
 }
 export function importStory(title:string,story:string,audience?:number){
+  const changed=draft.text.story!==story
   draft.text={...draft.text,...artPreferences(),title,story,...(audience!==undefined&&{audience})}
   if(draft.choice)draft.choice={...draft.choice,size:newSize(draft.choice.size)}
   delete draft.submission
-  delete draft.text.cast
+  if(changed){
+    delete draft.text.cast
+    delete draft.text.prefix
+  }
   draft.plan=undefined
   rememberDraft()
 }

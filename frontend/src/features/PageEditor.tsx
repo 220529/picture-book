@@ -40,7 +40,6 @@ export function PageEditor({data,page,cast,pages,style,size,prefix,audience,layo
     {choice?<p className="story-text">{page.text.trim()}</p>:<>
       <Field label="本页原文"><Input.TextArea disabled={busy} aria-label="本页原文" autoSize={{minRows:2,maxRows:6}} value={current.text}
         onChange={e=>set({...current,text:e.target.value})}/></Field>
-      <Field label="共读问题（留空可隐藏）"><Input disabled={busy} maxLength={100} value={current.question} onChange={e=>set({...current,question:e.target.value})}/></Field>
     </>}
     <Field label="最终生图提示词" hint="保存不会发起生图，已有插图将保留。">
       <Input.TextArea aria-label="最终生图提示词" autoSize={{minRows:5,maxRows:12}} maxLength={6000} disabled={busy} value={current.prompt} onChange={e=>set({...current,prompt:e.target.value})}/>

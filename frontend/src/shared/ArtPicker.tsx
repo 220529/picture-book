@@ -166,17 +166,15 @@ function Gallery({kind,title,options,value,apply,preferences,close}:Props & {clo
       {!purpose&&<p className="hint">{style?'用同一幅「小兔和蝴蝶」比较画风。这里是本地示意图，实际效果可用所选模型试画。':'原图始终无字。阅读时可以隐藏文字，导出手机图文可选全图浮字或图上文下。'}</p>}
       <div className={'gallery-grid gallery-'+kind}>
         {options.map((item,index)=><div key={item.key} className="art-tile">
-          <button type="button" className="art-option" aria-pressed={selected===item.key} disabled={!!item.disabled}
+          <Button className="art-option" aria-pressed={selected===item.key} disabled={!!item.disabled}
             onClick={()=>select(item.key)} aria-label={item.name}>
             {demo(item)}
             <span className="art-name">{item.name}{item.purpose&&<span className="purpose-ratio">{item.purpose.ratio}</span>}{item.disabled?' · 当前版本':''}
               {item.key===selected?<CheckCircleFilled/>:<span className="art-ring"/>}
             </span>
             {purpose&&<Specs item={item}/>}
-          </button>
-          <button type="button" className="art-zoom" aria-label={'放大查看'+item.name} onClick={()=>setZoom(index)}>
-            <ExpandOutlined/>
-          </button>
+          </Button>
+          <Button shape="circle" className="art-zoom" aria-label={'放大查看'+item.name} onClick={()=>setZoom(index)} icon={<ExpandOutlined/>}/>
         </div>)}
       </div>
       <p className="art-tip" aria-live="polite">{isSelected?<><strong>{chosen.name}</strong>　{chosen.hint}</>:'当前使用自选画幅。选中并应用用途后将更换画幅。'}</p>

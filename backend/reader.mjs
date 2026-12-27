@@ -13,8 +13,8 @@ export function renderBook(book,editions=[],storyId='') {
   const mode='<select id="mode" aria-label="阅读排版">'+
     (['float','below'].includes(book.layout)?'':'<option value="book">随书排版</option>')+
     '<option value="float">全图浮字</option><option value="below"'+(book.layout==='below'?' selected':'')+'>图上文下</option>'+
-    '<option value="only">只看插画</option></select>'
-  const body=book.pages.map(({num,text,image,layout,question})=>{
+    '<option value="only">只看插图</option></select>'
+  const body=book.pages.map(({num,text,image,layout})=>{
     const style=image?layout:'below'
     const quote=style==='bubble'?text.match(/“([^”\n]{1,14})”/):null
     const overlay=style==='space'?text.trim():quote?.[1]
@@ -23,18 +23,20 @@ export function renderBook(book,editions=[],storyId='') {
     const figure=image?'<figure><img alt="第 '+num+' 页插画" src="'+esc(image)+'">'+enlargeButton+
       (overlay?'<span class="layer" hidden>'+esc(overlay)+'</span>':'')+
       '<button type="button" class="floating-text" hidden></button></figure>':'<aside>第 '+num+' 页 · 等待插画</aside>'
-    const ask=question?'<details><summary>一起想一想</summary>'+esc(question)+'</details>':''
     return '<section class="'+(quote?'bubble':'')+'" id="p'+num+'">'+figure+
       '<div class="copy"><p class="full">'+markup(text.trim())+'</p>'+
-      (overlay&&caption?'<p class="short">'+markup(caption)+'</p>':'')+ask+'</div></section>'
+      (overlay&&caption?'<p class="short">'+markup(caption)+'</p>':'')+'</div></section>'
   }).join('\n')
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:">
 <title>${esc(book.title)}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fffdf6;color:#303d36;font:600 20px/1.55 'Songti SC',serif}
-main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;text-align:center}
-header,footer{display:flex;align-items:center;justify-content:center;position:relative;gap:16px;padding:6px 2vw}
+main{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;text-align:center}
+header{display:flex;align-items:center;justify-content:center;position:relative;gap:16px;padding:6px 2vw}
+footer{position:fixed;inset:50% 10px auto;display:flex;justify-content:space-between;pointer-events:none}
+footer button{pointer-events:auto;background:#142221aa;width:42px;height:42px;padding:0;font:30px/1 system-ui}
+footer button:hover:not(:disabled){background:#236552}
 header{height:54px;font-size:clamp(18px,2.4vw,25px);letter-spacing:.04em}
 header span{max-width:calc(100% - 360px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header a{position:absolute;left:2vw;font:16px system-ui;color:#365f50;text-decoration:none}
@@ -44,25 +46,25 @@ nav select{border:1px solid #d7e4db;border-radius:20px;padding:0 8px;background:
 header:has(select) span{max-width:calc(100% - 480px)}
 header:has(#edition) span{max-width:calc(100% - 790px)}
 #edition{max-width:min(150px,26vw)}
-@media(max-width:420px){nav select{padding:0 3px;font-size:13px}nav{gap:3px}nav button{padding-inline:9px}header a{font-size:14px}}
-@media(max-width:720px){header:has(select) span,.large #edition{display:none}}
+@media(max-width:480px){header{gap:3px}small{font-size:12px}header:has(#edition) small{display:none}nav select{padding:0 3px;font-size:13px}nav{gap:3px}nav button{padding-inline:9px}header a{font-size:14px}}
+@media(max-width:720px){header:has(select) span,.large #edition{display:none}header{justify-content:flex-start}header a{position:static}}
 nav button{background:#e9efe6;color:#245343;font-size:14px;padding:10px 14px}
 button:disabled{opacity:.35;cursor:default}
-section{display:none}section.open{display:grid;grid-template-rows:minmax(min(36dvh,55vw),1fr) auto;align-content:safe center;min-width:0;overflow:auto}
+section{display:none}section.open{animation:turn .24s ease;display:grid;grid-template-rows:minmax(min(36dvh,55vw),1fr) auto;align-content:safe center;min-width:0;overflow:auto}
+@keyframes turn{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){section.open{animation:none}}
 figure,aside{position:relative;margin:0;align-self:stretch}
 .enlarge{position:absolute;right:10px;bottom:10px;width:44px;height:44px;display:grid;place-items:center;padding:0;background:#17362cd9}
 @media(hover:hover) and (pointer:fine){
   .enlarge{opacity:0;pointer-events:none;transition:opacity .15s}
   figure:hover .enlarge,.enlarge:focus-visible{opacity:1;pointer-events:auto}
 }
-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;cursor:pointer}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center}
 aside{display:grid;place-items:center;background:#f1eddf;color:#7d8071}
 p{font-size:clamp(21px,2.25vw,32px);letter-spacing:.025em;margin:12px auto 6px;width:min(94vw,42em);white-space:pre-line;text-align:center;text-wrap:balance;overflow-wrap:anywhere}
 b{color:#b04c29}small{font:16px system-ui;min-width:4em}
 .copy{min-width:0;position:relative}
 .copy p{max-width:95%;font-size:clamp(${book.audience<2?25:21}px,2.35vw,34px)}
-.copy details{margin:8px auto;max-width:min(90%,36em);font:17px/1.65 system-ui;color:#315c4e}
-.copy summary{cursor:pointer;font-size:15px;color:#386b5a}
 .layer{position:absolute;right:5%;top:7%;width:42%;background:#fffbeeeb;border-radius:16px;color:#402c22;padding:10px 14px;pointer-events:none;overflow-wrap:anywhere;white-space:pre-wrap;text-align:left}
 .bubble .layer{border-radius:26px;text-align:center}
 .bubble .layer:after{content:"";background:#fffbeeeb;position:absolute;left:9%;bottom:-12px;width:24px;height:12px;clip-path:polygon(15% 0,100% 0,0 100%)}
@@ -75,19 +77,19 @@ figure{overflow:hidden;isolation:isolate}
 .floating-text:focus-visible{outline:2px dashed currentColor;outline-offset:2px}
 .floated .full,.only .copy,.large .floating-text,.large #mode,.large .immersive figure:before{display:none}
 @media(orientation:portrait){section.open{grid-template-rows:minmax(44vw,1fr) auto}}
-@media(max-width:640px){header span{display:none}button{padding:10px 14px}footer{gap:10px}p{margin:18px auto}}
+@media(max-width:640px){header span{display:none}button{padding:10px 14px}footer button{width:34px;height:34px}p{margin:18px auto}}
 @media(orientation:landscape) and (max-height:560px){
-  header{height:42px}footer{padding-block:2px}nav button,footer button{padding-block:7px}
-  .copy p{font-size:18px}.copy details{margin:3px auto}
+  header{height:42px}nav button{padding-block:7px}
+  .copy p{font-size:18px}
   p{width:90%;font-size:19px;margin:0 auto;max-height:100%;overflow:auto}
 }
 .large footer,.large p,.large .enlarge,body:not(.large) #zoom{display:none}
 .large header{display:flex;position:fixed;inset:0 0 auto;z-index:1;pointer-events:none}
-.large header a,.large header span{display:none}.large nav{pointer-events:auto}
+.large header a,.large header span,.large small{display:none}.large nav{pointer-events:auto}
 .large main{display:block;background:#101713}
 .large section.open{display:block}.large figure{height:100dvh}
-</style><main><header><a id="shelf" hidden href="/#shelf">‹ 书架</a><span>${esc(book.title)}</span><nav>${picker}${mode}<button id="zoom">看大图</button><button id="full">全屏</button></nav></header>${body}
-<footer><button id="prev">上一页</button><small></small><button id="next">下一页</button></footer></main>
+</style><main><header><a id="shelf" hidden href="/#shelf">‹ 书架</a><span>${esc(book.title)}</span><small aria-live="polite"></small><nav>${picker}${mode}<button id="zoom">看大图</button><button id="full">全屏</button></nav></header>${body}
+<footer><button id="prev" aria-label="上一页">‹</button><button id="next" aria-label="下一页">›</button></footer></main>
 <script>
 ${wrapText.toString()}
 ${textSpots.toString()}
@@ -120,7 +122,7 @@ function go(n){
  if(zoom.hidden)enlarge(false)
  document.querySelector('small').textContent=(i+1)+' / '+pages.length
  prev.disabled=i===0
- next.textContent=i===pages.length-1?'从头读':'下一页'
+ next.ariaLabel=next.title=i===pages.length-1?'从头读':'下一页'
  try{localStorage.setItem(bookmark,String(i+1))}catch{}
  placeButton()
  scrollTo(0,0)
@@ -207,10 +209,7 @@ function placeButton(){
 }
 if(window.ResizeObserver){const observer=new ResizeObserver(placeButton);for(const img of document.images)observer.observe(img)}
 window.onresize=placeButton
-for(const img of document.images){
- img.onclick=next.onclick
- img.onload=placeButton
-}
+for(const img of document.images)img.onload=placeButton
 document.onkeydown=e=>{
  if(e.target===mode&&mode||edition&&e.target===edition)return
  if(e.key==='ArrowRight')next.click()

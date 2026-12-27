@@ -2,8 +2,9 @@ import {createHash,randomUUID} from 'node:crypto'
 import {Notice} from '../errors.ts'
 import {checkReference,decodeImage,imageOptions} from '../provider.mjs'
 import {writeImage} from './files.mjs'
+import {storyNeedsReview} from '../../shared/storyReview.ts'
 
-// 只比对影响实际出图的输入。调整并发、书名、共读问题不影响采用。
+// 只比对影响实际出图的输入。调整并发和书名不影响采用。
 function signature(page,choice,reference){
   const {provider,model,origin,size,quality}=choice
   return createHash('sha256').update(JSON.stringify([page.num,page.text,page.prompt,provider,model,origin,
@@ -34,6 +35,7 @@ export class PageTrials {
   async paint(input,controller){
     const {id,num,choice}=input
     const {plan,reference,trials}=this.manuscripts.editable(input)
+    if(plan&&storyNeedsReview(plan.book))throw new Notice('请先检查故事，再试画本页。')
     const page=plan?.book.pages.find(p=>p.num===num)
     if(!page||!choice||plan.size!==choice.size||trials.some(t=>t.num===num&&t.adopted))throw mismatch()
     const prompt=plan.edits?.find(e=>e.num===num)?.prompt??page.prompt

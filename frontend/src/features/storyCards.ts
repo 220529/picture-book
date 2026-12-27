@@ -76,7 +76,6 @@ export async function renderSheet(book:Book,cards:Sheet[],i:number,h:Format,layo
     }
     c.restore()
   }
-  const credit=sheet.cover?'亲子共读    ·    AI 辅助创作':i+' / '+(cards.length-1)+'     ·     AI 辅助创作'
   if(layout?.floating??book.layout==='float'){
     paint(h)
     const content=sheet.lines.join('')
@@ -89,14 +88,6 @@ export async function renderSheet(book:Book,cards:Sheet[],i:number,h:Format,layo
       c.textBaseline='middle'
       c.font=spot.font
       spot.lines.forEach((s,j)=>c.fillText(s,spot.x,spot.y+(j+.5)*spot.leading))
-      const [r,g,b]=c.getImageData(540,bottom+30,1,1).data
-      const bright=r*.213+g*.715+b*.072>126
-      c.fillStyle=bright?'#18352f':'#fffdf5'
-      c.shadowColor=bright?'#fffdf5':'#162a24'
-      c.shadowBlur=4
-      c.textAlign='center'
-      c.font='500 30px "PingFang SC",sans-serif'
-      c.fillText(credit,540,bottom+30)
       return a
     }
   }
@@ -106,8 +97,6 @@ export async function renderSheet(book:Book,cards:Sheet[],i:number,h:Format,layo
   c.fillStyle='#203f35';c.font=font(sheet.font)
   const start=(y+bottom-textHeight+gap)/2
   sheet.lines.forEach((s,j)=>c.fillText(s,540,start+j*gap,950))
-  c.fillStyle='#48635a';c.font='500 30px "PingFang SC",sans-serif'
-  c.fillText(credit,540,bottom+30)
   return a
 }
 

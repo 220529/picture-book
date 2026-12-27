@@ -1,5 +1,5 @@
 import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react'
-import {Alert,Button,Layout,Menu,Spin} from 'antd'
+import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {Tasks,inProgress} from '../features/Tasks'
 import {BookDetail} from '../features/BookDetail'
@@ -13,9 +13,9 @@ const TextAI=lazy(()=>import('../features/TextAI').then(m=>({default:m.TextAI}))
 
 const menu=[
   {key:'shelf',label:'我的书架',icon:<BookOutlined/>},
-  {key:'chat',label:'文本 AI',icon:<CommentOutlined/>},
+  {key:'chat',label:'和 AI 写故事',icon:<CommentOutlined/>},
   {key:'new',label:'制作绘本',icon:<FormOutlined/>},
-  {key:'settings',label:'模型设置',icon:<SettingOutlined/>}
+  {key:'settings',label:'设置',icon:<SettingOutlined/>}
 ]
 const route=()=>location.hash.slice(1)||'shelf'
 
@@ -50,7 +50,7 @@ export function LibraryApp(){
       try{
         const state=await api<Home>('home')
         if(disposed)return
-        if(!Array.isArray(state.manuscripts)||!Array.isArray(state.trash)||!state.ageHints||!state.textProviders||!state.jobs||!state.styles||!state.audiences)throw Error('请在绘制完成后重启本机服务，让新版界面生效。')
+        if(!Array.isArray(state.manuscripts)||!state.ageHints||!state.textProviders||!state.jobs||!state.styles||!state.audiences)throw Error('请在绘制完成后重启本机服务，让新版界面生效。')
         setHome(state)
         discover(state)
         setError('')
@@ -64,7 +64,7 @@ export function LibraryApp(){
   },[path,version,name])
   function reload(){refresh(n=>n+1)}
   const fold=collapsed?'展开侧栏':'收起侧栏'
-  const navigation=(mobile=false)=><Menu mode={mobile?'horizontal':'inline'} selectedKeys={[section.key]}
+  const navigation=(mobile=false)=><Menu mode={mobile?'horizontal':'inline'} inlineIndent={16} selectedKeys={[section.key]}
     items={menu} onClick={({key})=>{location.hash=key}} disabledOverflow={mobile}/>
   return <Layout className="shell">
     <Layout.Sider width={168} collapsed={collapsed} collapsedWidth={64} theme="light">
@@ -76,11 +76,11 @@ export function LibraryApp(){
     <Layout.Content>
       <div className="mobile"><img src="/logo.svg" alt="小小绘本馆"/>{navigation(true)}</div>
       {home&&<div className="top row">
-        {reading&&<strong><a href="#shelf">我的书架</a>　/　绘本详情</strong>}
+        {reading&&<Breadcrumb items={[{title:'我的书架',href:'#shelf'},{title:'绘本详情'}]}/>}
         <Tasks data={home} refresh={reload}/>
       </div>}
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
-      <PageBoundary key={path}>
+      <PageBoundary key={name==='new'?name:path}>
         <Suspense fallback={<Spin/>}>{home?reading?<BookDetail data={home} id={id} refresh={reload}/>:
           name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
           !error&&<Spin className="loading"/>}</Suspense>

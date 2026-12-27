@@ -40,7 +40,7 @@ export function initialDrawing(data:Home,saved?:Drawing):Drawing{
 export function drawIssue(group:Service|undefined,drawing:Drawing,max:number){
   if(!group)return '请选择服务分组。'
   if(group.issue)return group.issue
-  if(group.needsKey)return '请到模型设置补充这组服务的 Key。'
+  if(group.needsKey)return '请到「设置」补充这组服务的 Key。'
   if(!drawing.model.trim())return '请选择生图模型。'
   if(!Number.isInteger(drawing.concurrency)||drawing.concurrency<1||drawing.concurrency>max)return '请填写允许的同时绘制页数。'
 }

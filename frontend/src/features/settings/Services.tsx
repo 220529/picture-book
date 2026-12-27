@@ -1,7 +1,8 @@
-import {useState} from 'react'
-import {Alert,App,Tabs,Select,Button,Card,ConfigProvider,Empty,Input,InputNumber,Modal,Switch,Popconfirm,Space,Tag} from 'antd'
+import {useContext,useState} from 'react'
+import {Alert,App,Tabs,Select,Button,Card,Collapse,ConfigProvider,Radio,Empty,Input,InputNumber,Modal,Switch,Popconfirm,Space,Tag} from 'antd'
 import {CheckCircleFilled,DeleteOutlined,EditOutlined,ExperimentOutlined,PlusOutlined} from '@ant-design/icons'
 import {api,reason,type Service,type Home,type TextTrial} from '../../api'
+import {ThemeColor,colors} from '../../app/theme'
 import {Effort,Field,ModelName,ModelSelect} from '../../shared/Controls'
 import type {Catalog} from '../../shared/catalog'
 import {baseAddress} from '../../shared/options'
@@ -65,7 +66,7 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
   async function cancel(){
     if(!busy&&!saving&&(!dirty||await modal.confirm({title:'放弃还没保存的修改？',okText:'放弃修改',cancelText:'继续编辑'})))close()
   }
-  return <Modal open width={560} title={(service?'编辑':'添加')+(text?'文本':'图片')+'分组'} onCancel={cancel}
+  return <Modal open width={560} title={(service?'编辑':'添加')+'服务分组 · '+(text?'文本':'图片')} onCancel={cancel}
     closable={!busy&&!saving} mask={{closable:false}} footer={<div className="row">
       {image?<Button type="link" disabled={busy||saving} icon={<ExperimentOutlined/>} onClick={()=>setTesting(!testing)}>{testing?'收起测试':'测试生图'}</Button>:<span/>}
       <Space><Button disabled={busy||saving} onClick={cancel}>取消</Button>
@@ -93,13 +94,12 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
           {protocol!=='deepseek'&&<Field label="处理速度"><Select aria-label="处理速度" value={tier} onChange={v=>{setTier(v);setDirty(true)}}
             options={[{label:'服务默认',value:''},{label:'Fast 快速模式',value:'fast'},{label:'Priority 优先',value:'priority'}]}/></Field>}
         </div>
-        <details>
-          <summary>高级设置 · 分镜输出上限{planTokens?' '+planTokens+' Token':'自动'}</summary>
+        <Collapse ghost items={[{key:'tokens',label:'高级设置 · 分镜输出上限'+(planTokens?' '+planTokens+' Token':'自动'),children:
           <Field label="分镜和全书重写" hint="留空时默认 16384，xhigh 为 32768。仅遇到长度限制时翻倍重试一次。填入固定值后不自动重试，不影响聊天。">
             <InputNumber aria-label="分镜输出上限" min={minPlanTokens} max={maxPlanTokens} precision={0}
               placeholder="自动" suffix="Token" value={planTokens} onChange={n=>{setDirty(true);setPlanTokens(n)}}/>
           </Field>
-        </details>
+        }]}/>
       </>}
       {image&&<>
       <Field label="图片接口" hint={protocol==='gemini'?'原生地址填写 https://generativelanguage.googleapis.com/v1beta':undefined}>
@@ -163,8 +163,17 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
     }catch(e){message.error(reason(e))}finally{setPending(false)}
   }
   const text=p.kind==='text'
-  return <Card className={'service'+(p.current?' current':'')}>
-    <div className="row"><h2>{p.name}</h2>{!!p.current&&<Tag icon={<CheckCircleFilled/>} color="success">默认</Tag>}</div>
+  return <Card className="service" title={p.name} hoverable
+    extra={p.current?<Tag icon={<CheckCircleFilled/>} color="processing">默认</Tag>:
+      <Button type="link" disabled={disabled||pending} onClick={()=>change('default')}>设为默认</Button>}
+    actions={[
+      <Button type="link" key="test" icon={<ExperimentOutlined/>} loading={checking} disabled={disabled||testing}
+        onClick={text?check:()=>{setMounted(true);setOpen(!open)}}>{text?checked?'重新测试':'测试文本':open?'收起测试':'测试生图'}</Button>,
+      <Button key="edit" type="text" disabled={testing} icon={<EditOutlined/>} onClick={edit}>编辑</Button>,
+      <Popconfirm key="delete" title={'删除「'+p.name+'」？'} description="仅删除本组，其他分组和绘本均保留。" onConfirm={()=>change('remove')} okText="删除" okButtonProps={{danger:true}}>
+        <Button type="text" danger disabled={testing||pending} icon={<DeleteOutlined/>}>删除</Button>
+      </Popconfirm>
+    ]}>
     <p className="address">{p.base}</p>
     <Space wrap><Tag>{p.model}</Tag>
       {text?<><Tag>{p.protocol==='chat'?'Chat Completions':p.protocol==='deepseek'?'DeepSeek':'Responses'}</Tag>
@@ -173,26 +182,14 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
         <><Tag>{p.protocol==='gemini'?'Gemini':'Images'}</Tag><Tag>最多并发 {p.limit} 张</Tag>{!!used&&<Tag color="processing">{used} 本绘制中</Tag>}</>}
       {p.needsKey&&<Tag color="warning">待填 Key</Tag>}</Space>
     {p.issue&&<Alert type="warning" title={p.issue}/>}
-    <div className="row group-actions">
-      <Space wrap>
-        {text?<Button type="primary" ghost icon={<ExperimentOutlined/>} onClick={check} loading={checking} disabled={disabled}>{checked?'重新测试':'测试文本'}</Button>:
-          <Button type="primary" ghost icon={<ExperimentOutlined/>} disabled={disabled} onClick={()=>{setMounted(true);setOpen(!open)}}>{open?'收起测试':'测试生图'}</Button>}
-        {text&&checked&&<Button type="link" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起示例':'查看示例'}</Button>}
-        {!p.current&&<Button type="link" disabled={disabled||pending} onClick={()=>change('default')}>设为默认</Button>}
-      </Space>
-      <Space>
-        <Button type="text" title="编辑分组" disabled={testing} icon={<EditOutlined/>} onClick={edit}>编辑</Button>
-        <Popconfirm title={'删除「'+p.name+'」？'} description="仅删除本组，其他分组和绘本均保留。" onConfirm={()=>change('remove')} okText="删除" okButtonProps={{danger:true}}>
-          <Button type="text" danger disabled={testing||pending} icon={<DeleteOutlined/>}>删除</Button>
-        </Popconfirm>
-      </Space>
-    </div>
+    {text&&checked&&<Button type="link" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起示例':'查看示例'}</Button>}
     {text&&checked&&open&&<TextPreview result={checked}/>}
     <div hidden={!open}>{mounted&&<TrialPanel data={data} source={()=>({id:p.id,name:p.name})} initial={p.model} onBusy={setTesting}/>}</div>
   </Card>
 }
 
 export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
+  const {color,change}=useContext(ThemeColor)
   const [editor,setEditor]=useState<Service|null|undefined>()
   const {imageProviders,textProviders,configError}=data
   const label=kind==='text'?'文本':'图片'
@@ -201,8 +198,16 @@ export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
     return <div className="services">{providers.map(p=><ServiceCard key={[p.kind,p.id,p.base,p.model,p.protocol,p.reasoningEffort,p.serviceTier].join('|')} data={data} service={p} edit={()=>setEditor(p)} refresh={refresh}/>)}</div>
   }
   return <>
-    <div className="row heading"><div><h1>模型设置</h1><p>文本用于对话和故事分页，图片用于绘制插图。两类服务分别设置默认分组。</p></div>
-      <Button type="primary" icon={<PlusOutlined/>} disabled={!!configError} onClick={()=>setEditor(null)}>添加{label}分组</Button></div>
+    <div className="row heading"><h1>设置</h1>
+      <Button type="primary" icon={<PlusOutlined/>} disabled={!!configError} onClick={()=>setEditor(null)}>添加服务分组</Button></div>
+    <Card size="small" className="appearance"><div className="row">
+      <h3>主题色</h3>
+      <Radio.Group value={color} onChange={event=>change(event.target.value)} aria-label="主题色">
+        <Space wrap>{colors.map(([name,hex])=><Radio.Button key={hex} value={hex}>
+          <span className="swatch" style={{background:hex}}/>{name}
+        </Radio.Button>)}</Space>
+      </Radio.Group>
+    </div></Card>
     {configError?<Alert type="error" title={configError} description="修正后刷新页面，绘本不受影响。"/>:
       <Tabs activeKey={kind} onChange={key=>{location.hash=key==='text'?'settings/text':'settings'}} items={[
         {key:'image',label:'图片模型（'+imageProviders.length+'）',children:list(imageProviders)},

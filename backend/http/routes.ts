@@ -22,15 +22,16 @@ type Services = {
 export function routes({ library, books, providers, models, queue, chats, manuscripts }: Services) {
   const trials=new PageTrials(library,manuscripts,providers,models)
   return {
-    home: () => ({ manuscripts: manuscripts.list(), shelf: library.shelf(), trash: library.trash(), ...providers.state(), drawLimits, styles, audiences, ageHints, defaultAudience, samples, ...queue.status() }),
+    home: () => ({ manuscripts: manuscripts.list(), shelf: library.shelf(), ...providers.state(), drawLimits, styles, audiences, ageHints, defaultAudience, samples, ...queue.status() }),
     progress: () => queue.status(),
     book: (id: string) => books.detail(id),
-    directory: (id: string) => { library.assertVisible(id); return library.directory(id) },
+    directory: (id: string) => library.directory(id),
     reader: (id: string) => renderBook(library.book(id),library.editions(id),library.storyId(id)),
     post: {
       '/api/manuscripts/start': manuscripts.start.bind(manuscripts),
       '/api/manuscripts/open': manuscripts.open.bind(manuscripts),
       '/api/manuscripts/edit': manuscripts.edit.bind(manuscripts),
+      '/api/manuscripts/confirm-story': manuscripts.confirmStory.bind(manuscripts),
       '/api/manuscripts/trial': trials.paint.bind(trials),
       '/api/manuscripts/trial-image': ({id,ticket}:{id:string;ticket:string})=>trialImage(library.db,id,ticket),
       '/api/manuscripts/adopt': trials.select.bind(trials),
@@ -39,9 +40,8 @@ export function routes({ library, books, providers, models, queue, chats, manusc
       '/api/plan': prepareBook,
       '/api/create': books.create.bind(books),
       '/api/edit': books.edit.bind(books),
-      '/api/books/trash': books.trash.bind(books),
-      '/api/books/empty-trash': ({versions}:{versions:{id:string;removed:number}[]})=>library.emptyTrash(versions),
-      '/api/books/restore': ({id}:{id:string})=>library.restore(id),
+      '/api/books/remove': books.remove.bind(books),
+      '/api/books/remove-batch': books.removeBatch.bind(books),
       '/api/books/restyle': (input:Parameters<BookService['restyle']>[0])=>books.restyle(input,models),
       '/api/drawing': books.saveDrawing.bind(books),
       '/api/draw': books.draw.bind(books),

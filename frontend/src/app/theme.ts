@@ -1,19 +1,38 @@
+import {createContext} from 'react'
 import type {ThemeConfig} from 'antd'
 
-export const theme:ThemeConfig={
-  token:{
-    colorPrimary:'#236552',colorSuccess:'#30835c',colorInfo:'#236552',colorInfoBg:'#f0f8f2',colorInfoBorder:'#d6ebdd',
-    colorText:'#223f36',colorTextSecondary:'#6a776e',colorBorder:'#dce3da',
-    colorBgLayout:'#f8f8f3',colorBorderSecondary:'#e5e9e1',colorError:'#b84b35',
-    fontFamily:'-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif',
-    borderRadius:10,borderRadiusLG:18,fontSize:15,controlHeight:40,controlHeightLG:46
-  },
-  components:{
-    Layout:{siderBg:'#fff',headerBg:'#fff'},
-    Menu:{itemHeight:48,itemSelectedBg:'#e5f2e9',itemSelectedColor:'#155640',iconSize:19},
-    Card:{bodyPadding:24,headerFontSize:18},
-    Button:{primaryShadow:'none',defaultShadow:'none',fontWeight:550},
-    Modal:{borderRadiusLG:20},
-    Progress:{defaultColor:'#3f9167'}
+export const colors=[
+  ['松绿','#236552'],['湖蓝','#1677ff'],['靛蓝','#3659be'],['藤紫','#722ed1'],['玫红','#ba346e'],['陶橙','#b45022']
+]
+export const themeKey='picture-book:theme'
+export const ThemeColor=createContext({color:colors[0][1],change:(_color:string)=>{}})
+export function savedColor(){
+  try{
+    const value=localStorage.getItem(themeKey)
+    if(value&&colors.some(([,hex])=>hex===value))return value
+  }catch{}
+  return colors[0][1]
+}
+
+export function appTheme(color:string):ThemeConfig{
+  // 深色主色也保持浅色的选中背景，让标题和标签有足够对比度。
+  const tint=(strength:number)=>'#'+[1,3,5].map(i=>{
+    const channel=parseInt(color.slice(i,i+2),16)
+    return Math.round(255-(255-channel)*strength).toString(16).padStart(2,'0')
+  }).join('')
+  return {
+    token:{
+      colorPrimary:color,colorInfo:color,colorLink:color,
+      colorPrimaryBg:tint(.09),colorPrimaryBgHover:tint(.15),colorPrimaryBorder:tint(.34),
+      colorInfoBg:tint(.07),colorInfoBorder:tint(.32),
+      colorBgLayout:'#f6f7f9',borderRadius:8,controlHeight:36
+    },
+    components:{
+      Layout:{siderBg:'#fff',headerBg:'#fff'},
+      Menu:{itemHeight:44,iconSize:18},
+      Segmented:{trackBg:'#e8ebef',itemSelectedBg:color,itemSelectedColor:'#fff',trackPadding:3},
+      Card:{bodyPadding:20},
+      Button:{primaryShadow:'none',defaultShadow:'none'},
+    }
   }
 }

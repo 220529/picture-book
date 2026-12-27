@@ -2,6 +2,7 @@ import {listTrials} from './trials.mjs'
 import { friendly, Notice } from '../errors.ts'
 import { checkedPrompt, manuscript, prepareBook } from '../planning.mjs'
 import { checkReference, imageOptions } from '../provider.mjs'
+import {storyNeedsReview} from '../../shared/storyReview.ts'
 
 const stale=()=>new Notice('书稿已更新或已处理，请从创作任务重新打开。')
 const limit=2
@@ -37,6 +38,7 @@ export class Manuscripts {
   list(){
     return this.db.prepare(`SELECT ${summary},
       json_extract(input,'$.choice.provider') AS provider, json_extract(input,'$.choice.model') AS model,
+      CASE WHEN plan IS NOT NULL THEN COALESCE(json_array_length(plan,'$.book.storyNotes'),1) ELSE 0 END AS storyIssues,
       (SELECT COUNT(*) FROM manuscript_trials WHERE manuscript=manuscripts.id AND adopted=1) AS adopted
       FROM manuscripts WHERE ${active} ORDER BY created DESC,rowid DESC`).all()
       .map(row=>({...row,retrying:this.retrying.get(row.id)}))
@@ -55,6 +57,13 @@ export class Manuscripts {
   remove({id,revision}){
     this.editable({id,revision})
     this.db.prepare("UPDATE manuscripts SET state='discarded',input=NULL,plan=NULL,reference=NULL,error=NULL,title='' WHERE id=?").run(id)
+  }
+  confirmStory({id,revision}){
+    const {plan}=this.editable({id,revision})
+    if(!plan||!storyNeedsReview(plan.book))throw stale()
+    plan.book.storyNotes=[]
+    this.db.prepare('UPDATE manuscripts SET plan=?,revision=revision+1 WHERE id=?').run(JSON.stringify(plan),id)
+    return {revision:revision+1,plan}
   }
   setReference({id,revision,reference}){
     if(this.editable({id,revision}).trials.some(t=>t.adopted))throw new Notice('请先取消已采用的试画，再更换角色参考图。')
@@ -107,7 +116,7 @@ export class Manuscripts {
         .run(text.title.trim()||plan.book.title,JSON.stringify(plan),plan.book.pages.length,id)
     }})
     this.pump()
-    return {id}
+    return {id,task:this.db.prepare(`SELECT ${summary} FROM manuscripts WHERE id=?`).get(id)}
   }
   assertEditable(input){
     const {id,kind}=input

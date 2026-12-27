@@ -5,20 +5,24 @@ import {randomUUID} from 'node:crypto'
 import {Notice} from './errors.ts'
 import {bookPath,prepareFolder} from './folders.mjs'
 import {layoutFor} from './story.mjs'
-import {exportBook,stageBookFiles,finishRemoval} from './books/files.mjs'
+import {exportBook,bookFiles,trashBookFiles} from './books/files.mjs'
+import {sendToTrash} from './books/systemTrash.mjs'
 import {useTrials} from './books/trials.mjs'
 import {DrawingStore} from './drawing/store.mjs'
+import {storyNeedsReview} from '../shared/storyReview.ts'
 
 export class Library {
-  constructor(root) {
+  constructor(root,trash=sendToTrash) {
+    this.sendToTrash=trash
     this.folder=join(root,'books')
     mkdirSync(this.folder,{recursive:true,mode:0o700})
     this.db=new DatabaseSync(join(root,'books.sqlite'))
     try {
       // 只有持有书库写锁的实例才能判定旧请求已经中断。进程退出后 SQLite 自动释放锁。
-      this.db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA foreign_keys=ON')
+      this.db.exec('PRAGMA locking_mode=EXCLUSIVE; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON')
       this.transaction(()=>{
-        if(![0,5].includes(this.db.prepare('PRAGMA user_version').get().user_version))throw new Notice('请选择新书库目录。')
+        const version=this.db.prepare('PRAGMA user_version').get().user_version
+        if(![0,6].includes(version))throw new Notice('请选择新书库目录。')
         this.db.exec(readFileSync(new URL('../database/schema.sql',import.meta.url),'utf8'))
       })
       this.tasks=new DrawingStore(this)
@@ -45,7 +49,7 @@ export class Library {
         WHERE j.book=b.id AND a.state='unknown' AND a.reviewed IS NULL) AS reviewCount,
       EXISTS(SELECT 1 FROM pending_exports WHERE book=b.id) AS exportPending
       FROM books b JOIN pages p ON b.id=p.book LEFT JOIN book_drawing d ON d.book=b.id
-      LEFT JOIN book_editions e ON e.book=b.id WHERE e.removed IS NULL
+      LEFT JOIN book_editions e ON e.book=b.id
       GROUP BY b.id ORDER BY created DESC,b.rowid DESC`).all()
   }
   storyId(id){
@@ -55,58 +59,26 @@ export class Library {
     const story=this.storyId(id)
     return this.db.prepare(`SELECT b.id,b.style,count(*) AS total,count(p.image) AS ready
       FROM books b JOIN pages p ON b.id=p.book LEFT JOIN book_editions e ON e.book=b.id
-      WHERE COALESCE(e.story,b.id)=? AND e.removed IS NULL GROUP BY b.id ORDER BY b.created,b.rowid`).all(story)
+      WHERE COALESCE(e.story,b.id)=? GROUP BY b.id ORDER BY b.created,b.rowid`).all(story)
   }
-  trash(){
-    return this.db.prepare(`SELECT b.id,b.title,b.style,e.removed FROM book_editions e JOIN books b ON b.id=e.book
-      WHERE e.removed IS NOT NULL ORDER BY e.removed DESC`).all()
-  }
-  moveToTrash(ids){
-    const insert=this.db.prepare(`INSERT INTO book_editions(book,story,removed) VALUES(?,?,?)
-      ON CONFLICT(book) DO UPDATE SET removed=excluded.removed`)
-    const now=Date.now()
+  // 所有校验和数据库写入都先于移入系统废纸篓。
+  deleteBooks(ids){
     this.transaction(()=>{
-      for(const id of ids){
-        this.assertVisible(id)
-        if(this.db.prepare('SELECT 1 FROM draw_jobs WHERE book=? AND finished IS NULL').get(id))
-          throw new Notice('有绘制任务尚未结束，请稍后再删除。')
-        insert.run(id,this.storyId(id),now)
-      }
-    })
-  }
-  emptyTrash(snapshot){
-    const moved=[],dirs=[]
-    let committed=false
-    try{
-      const count=this.transaction(()=>{
-        const trash=this.trash()
-        const expected=new Map(Array.isArray(snapshot)?snapshot.map(b=>[b?.id,b?.removed]):[])
-        if(!trash.length||snapshot?.length!==trash.length||expected.size!==trash.length||
-          trash.some(b=>expected.get(b.id)!==b.removed))throw new Notice('回收站内容已变化，请刷新后重新确认。')
-        const images=this.db.prepare('SELECT num,file_id FROM draw_pages p JOIN draw_jobs j ON p.job=j.id WHERE j.book=? AND file_id IS NOT NULL')
-        for(const {id} of trash){
-          if(this.db.prepare('SELECT 1 FROM draw_jobs WHERE book=? AND finished IS NULL').get(id))
-            throw new Notice('有绘制任务尚未结束，请稍后再清空。')
-          const dir=this.directory(id)
-          stageBookFiles(dir,id,images.all(id),moved)
-          dirs.push(dir)
-          this.db.prepare("UPDATE manuscripts SET state='discarded',book=NULL WHERE state='saved' AND book=?").run(id)
-          this.db.prepare('DELETE FROM pages WHERE book=?').run(id)
-          this.db.prepare('DELETE FROM books WHERE id=?').run(id)
-        }
-        return trash.length
+      const exists=this.db.prepare('SELECT 1 FROM books WHERE id=?')
+      const drawing=this.db.prepare('SELECT 1 FROM draw_jobs WHERE book=? AND finished IS NULL')
+      const images=this.db.prepare('SELECT num,file_id FROM draw_pages p JOIN draw_jobs j ON p.job=j.id WHERE j.book=? AND file_id IS NOT NULL')
+      const books=ids.map(id=>{
+        if(!exists.get(id))throw new Notice('书架内容已变化，请刷新后重新选择。')
+        if(drawing.get(id))throw new Notice('有绘制任务尚未结束，请稍后再删除。')
+        return bookFiles(this.directory(id),id,images.all(id))
       })
-      committed=true
-      return {count}
-    }finally{finishRemoval(moved,dirs,committed)}
-  }
-  restore(id){
-    const result=this.db.prepare('UPDATE book_editions SET removed=NULL WHERE book=? AND removed IS NOT NULL').run(id)
-    if(!result.changes)throw new Notice('回收站内容已变化，请刷新。')
-  }
-  assertVisible(id){
-    if(this.db.prepare('SELECT 1 FROM book_editions WHERE book=? AND removed IS NOT NULL').get(id))
-      throw new Notice('此版本已在回收站，请先恢复。')
+      for(const id of ids){
+        this.db.prepare("UPDATE manuscripts SET state='discarded',book=NULL WHERE state='saved' AND book=?").run(id)
+        this.db.prepare('DELETE FROM pages WHERE book=?').run(id)
+        this.db.prepare('DELETE FROM books WHERE id=?').run(id)
+      }
+      trashBookFiles(this.folder,books,this.sendToTrash)
+    })
   }
   // 只在本机记住分组编号和并发数，不写入可分享的绘本文件。
   drawing(id){
@@ -140,24 +112,23 @@ export class Library {
       return row
     })
   }
-  edit(id,num,text,prompt,question,before){
-    if(typeof text!=='string'||!text.trim()||typeof question!=='string'||question.length>100)throw new Notice('请填写本页文字，共读问题最多 100 字。')
+  edit(id,num,text,prompt,before){
+    if(typeof text!=='string'||!text.trim())throw new Notice('请填写本页文字。')
     this.transaction(()=>{
       const book=this.book(id)
       const page=book.pages.find(p=>p.num===num)
-      if(!page||page.text!==before?.text||page.prompt!==before?.prompt||page.question!==before?.question||
+      if(!page||page.text!==before?.text||page.prompt!==before?.prompt||
         this.db.prepare('SELECT 1 FROM draw_jobs WHERE book=? AND finished IS NULL').get(id))throw new Notice('书页状态已变，请刷新后再修改。')
       page.text=text
       const source=book.pages.map(p=>p.text).join('')
       if(source.length>6000)throw new Notice('整本故事最多 6000 字。')
       this.db.prepare('UPDATE books SET source=? WHERE id=?').run(source,id)
-      this.db.prepare('UPDATE pages SET text=?,prompt=?,question=? WHERE book=? AND num=?').run(text,prompt,question.trim(),id,num)
+      this.db.prepare('UPDATE pages SET text=?,prompt=? WHERE book=? AND num=?').run(text,prompt,id,num)
       this.markExport(id)
     })
     this.export(id)
   }
   book(id) {
-    this.assertVisible(id)
     const book=this.db.prepare('SELECT * FROM books WHERE id=?').get(id)
     if(!book) throw new Notice('未找到这本书。')
     const pages=this.db.prepare('SELECT * FROM pages WHERE book=? ORDER BY num').all(id)
@@ -171,11 +142,17 @@ export class Library {
   directory(id){
     return bookPath(this.folder,this.folderName(id))
   }
-  savedManuscript({id,revision}){
-    const row=this.db.prepare('SELECT revision,state,book,plan IS NOT NULL AS ready FROM manuscripts WHERE id=?').get(id)
+  savedManuscript({id,revision},input){
+    const row=this.db.prepare('SELECT revision,state,book,plan FROM manuscripts WHERE id=?').get(id)
     if(!row||row.revision!==revision)throw new Notice('书稿已变化，请刷新后再提交。')
     if(row.book)return row.book
-    if(!row.ready||!['ready','failed'].includes(row.state))throw new Notice('请先确认书稿的分镜。')
+    if(!row.plan||!['ready','failed'].includes(row.state))throw new Notice('请先确认书稿的分镜。')
+    const {book}=JSON.parse(row.plan)
+    if(storyNeedsReview(book))throw new Notice('请先打开书稿，检查故事的开头、衔接和结尾。')
+    const pages=input.outline?.pages
+    if(book.source!==String(input.story??'').replace(/\r\n?/g,'\n').trim()||!Array.isArray(pages)||
+      book.pages.length!==pages.length||book.outline.pages.some((p,i)=>p.end!==pages[i]?.end))
+      throw new Notice('正文或分页已变化，请重新分镜后再生成。')
   }
   create({title,source,style,cast,pages,audience,layout},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
     const id=randomUUID()
@@ -186,8 +163,8 @@ export class Library {
       if(reference)this.db.prepare('INSERT INTO book_references VALUES(?,?)').run(id,reference)
       this.db.prepare('INSERT INTO book_folders VALUES(?,?)').run(id,name)
       if(drawing)this.saveDrawing(id,drawing)
-      const insert=this.db.prepare('INSERT INTO pages(book,num,text,prompt,question) VALUES(?,?,?,?,?)')
-      for(const page of pages) insert.run(id,page.num,page.text,page.prompt,page.question)
+      const insert=this.db.prepare('INSERT INTO pages(book,num,text,prompt) VALUES(?,?,?,?)')
+      for(const page of pages) insert.run(id,page.num,page.text,page.prompt)
       this.markExport(id)
       if(accepted.length)useTrials(this.db,bookPath(this.folder,name),id,drawing,accepted)
       if(manuscript)this.db.prepare("UPDATE manuscripts SET state='saved',book=?,title='',input=NULL,plan=NULL,reference=NULL,error=NULL WHERE id=?").run(id,manuscript.id)
