@@ -1,4 +1,5 @@
 import {sameComposition,validFormat} from '../../shared/bookFormat.ts'
+import {checkedSetting} from '../setting.mjs'
 import {listTrials} from './trials.mjs'
 import { friendly, Notice } from '../errors.ts'
 import { checkedPrompt, manuscript, prepareBook } from '../planning.mjs'
@@ -13,13 +14,13 @@ const active="state IN ('queued','running','ready','failed')"
 
 // 本机快照只保存创作字段。模型凭据不落入书稿、进度摘要、阅读文件。
 function snapshot({text,choice={},target,reference}){
-  const {title='',story,style=0,audience,layout,freedom,prefix,cast,targetPages,pageEnds}=text
+  const {title='',story,style=0,audience,layout,freedom,prefix,cast,targetPages,pageEnds,adapt}=text
   const {provider='',model='',concurrency=1,automatic=true}=choice
   if([title,story,prefix??'',cast??'',provider,model].some(s=>typeof s!=='string')||
     title.length>60||cast?.length>1200||!Number.isInteger(concurrency)||concurrency<0||concurrency>20)
     throw new Notice('请检查书名、角色设定和绘制设置。')
   if(reference!==undefined)checkReference(reference)
-  const input={title,story,style,audience,layout,freedom,prefix,cast,targetPages,pageEnds}
+  const input={title,story,style,audience,layout,freedom,prefix,cast,targetPages,pageEnds,adapt}
   const format=validFormat(choice.format)
   if(choice.format!==undefined&&!format)throw new Notice('请检查绘本用途和成品尺寸。')
   const drawing={provider,model,concurrency,automatic:!!automatic,...imageOptions(choice),format}
@@ -69,6 +70,17 @@ export class Manuscripts {
     this.db.prepare('UPDATE manuscripts SET plan=?,revision=revision+1 WHERE id=?').run(JSON.stringify(plan),id)
     return {revision:revision+1,plan}
   }
+  setVisualSetting({id,revision,setting:raw}){
+    const {plan,trials}=this.editable({id,revision})
+    if(!plan)throw stale()
+    if(trials.some(t=>t.adopted))throw new Notice('请先取消已采用的试画，再调整全书画面设定。')
+    const setting=checkedSetting(raw,true)
+    const {book}=plan
+    book.setting=book.outline.setting=setting
+    for(const p of [...book.pages,...book.outline.pages,...(plan.edits??[])])p.prompt=checkedPrompt(p.prompt,setting)
+    this.db.prepare('UPDATE manuscripts SET plan=?,revision=revision+1 WHERE id=?').run(JSON.stringify(plan),id)
+    return {revision:revision+1,plan}
+  }
   setReference({id,revision,reference}){
     if(this.editable({id,revision}).trials.some(t=>t.adopted))throw new Notice('请先取消已采用的试画，再更换角色参考图。')
     if(reference!==null)checkReference(reference)
@@ -79,7 +91,7 @@ export class Manuscripts {
     const {plan,trials}=this.editable({id,revision})
     if(trials.some(t=>t.adopted&&t.num===num))throw new Notice('请先取消采用本页试画，再编辑提示词。')
     if(!plan||plan.book.pages.find(p=>p.num===num)?.text!==text||!text)throw stale()
-    plan.edits=[...(plan.edits??[]).filter(e=>e.num!==num),{num,text,prompt:checkedPrompt(prompt)}]
+    plan.edits=[...(plan.edits??[]).filter(e=>e.num!==num),{num,text,prompt:checkedPrompt(prompt,plan.book.setting)}]
     this.db.prepare('UPDATE manuscripts SET plan=?,revision=revision+1 WHERE id=?').run(JSON.stringify(plan),id)
     return {revision:revision+1,plan}
   }
@@ -98,7 +110,7 @@ export class Manuscripts {
     const input={...text,...target,size:choice.size,format:choice.format}
     if(rewrite){
       if(!previous||previous.size!==choice.size||!sameComposition(previous.format,choice.format)||
-        JSON.stringify(previous.input.pageEnds)!==JSON.stringify(text.pageEnds)||
+        !!previous.input.adapt!==!!text.adapt||JSON.stringify(previous.input.pageEnds)!==JSON.stringify(text.pageEnds)||
         ['story','style','audience','cast','prefix','freedom','layout','targetPages']
         .some(k=>(previous.input[k]??'')!==(text[k]??'')))throw stale()
       Object.assign(input,{outline:previous.book.outline,edits:previous.edits})
@@ -118,6 +130,10 @@ export class Manuscripts {
     this.waiting.push({id,provider:job.provider,work:async()=>{
       const result=await job.run(tokens=>this.retrying.set(id,tokens))
       const plan=rewrite?{...previous,input:text,from,edits:result.edits}:{input:text,size:choice.size,format:choice.format,from,book:result}
+      if(rewrite&&result.setting){
+        plan.book.setting=result.setting
+        plan.book.outline.setting=result.setting
+      }
       this.db.prepare("UPDATE manuscripts SET state='ready',title=?,plan=?,pages=? WHERE id=?")
         .run(text.title.trim()||plan.book.title,JSON.stringify(plan),plan.book.pages.length,id)
     }})

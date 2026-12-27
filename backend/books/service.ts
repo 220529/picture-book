@@ -16,6 +16,7 @@ type NewBook = Partial<Drawing> & {
   format?:BookFormat
   reference?:string
   story: string
+  adapt?:boolean
   targetPages?:number
   pageEnds?:number[]
   style?: number
@@ -93,10 +94,10 @@ export class BookService {
     this.styling.add(id)
     try{
       const drawing=this.library.drawing(id)
-      const {edits}=await models.restyle(input,{...source,size:drawing?.size},next)
+      const {edits,setting}=await models.restyle(input,{...source,size:drawing?.size},next)
       const pages=source.pages.map((page:Page,i:number)=>({...page,prompt:edits[i].prompt}))
       // 新版独立配图，不传递原画风的参考图或旧版绘制记录。
-      const result=this.library.create({...source,style:next,pages},drawing,false,undefined,this.library.storyId(id))
+      const result=this.library.create({...source,style:next,pages,setting},drawing,false,undefined,this.library.storyId(id))
       return {id:result.id}
     }finally{this.styling.delete(id)}
   }
@@ -150,6 +151,12 @@ export class BookService {
     }
     this.queue.assertIdle(input.id)
     return this.selection(input, this.library.book(input.id).pages.length,this.library.drawing(input.id))
+  }
+
+  setVisualSetting({id,setting,before}:{id:string;setting:unknown;before?:unknown}){
+    this.queue.assertIdle(id)
+    if(this.styling.has(id))throw new Notice('请等待换画风完成再调整画面设定。')
+    this.library.setVisualSetting(id,setting,before)
   }
 
   saveDrawing(input: DrawInput) {

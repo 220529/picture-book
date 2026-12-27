@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS pages (
   text TEXT NOT NULL, prompt TEXT NOT NULL, image TEXT, model TEXT, error TEXT,
   PRIMARY KEY (book,num)
 );
+CREATE TABLE IF NOT EXISTS book_context (
+  book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  original TEXT, setting TEXT
+);
 CREATE TABLE IF NOT EXISTS book_formats (
   book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
   spec TEXT NOT NULL

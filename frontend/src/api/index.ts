@@ -1,3 +1,4 @@
+import type {VisualSetting} from '../../../shared/visualSetting.ts'
 import type {BookFormat} from '../../../shared/bookFormat.ts'
 import type {StoryNote} from '../../../shared/storyReview.ts'
 import type {Pagination} from '../../../shared/pagination.ts'
@@ -5,7 +6,7 @@ import type {Pagination} from '../../../shared/pagination.ts'
 export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; planTokens?:number; issue?:string; needsKey:boolean}
 export type Drawing={format?:BookFormat;provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
 export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
-export type Manuscript=Art & Pagination & {title:string; story:string; style:number; cast?:string}
+export type Manuscript=Art & Pagination & {title:string; story:string; style:number; cast?:string; adapt?:boolean}
 export type StorySource={url:string;title:string}
 export type ChatMessage={role:'user'|'assistant';content:string;title?:string;sources?:StorySource[];searched?:boolean;sourceIndex?:number}
 export type Chat={id:string;provider:string;model:string;updated:number;messages:ChatMessage[]}
@@ -13,11 +14,12 @@ export type ChatSession={id:string;title:string;updated:number;revision:number}
 export type ChatHistory={days:string[];day:string;sessions:ChatSession[];active?:Chat}
 export type ChatResult={text:string;title?:string;sources?:StorySource[];searched?:boolean;history?:ChatHistory;unsaved?:boolean}
 export type Edit={num:number;text:string;prompt:string}
-export type Page={num:number;layout:string; text:string; prompt:string; image?:string; error?:string; model?:string}
-export type Book={format?:BookFormat;id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
-export type Preview=Pick<Book,'title'|'style'|'cast'|'pages'>&{
+export type Page={num:number;original?:string;layout:string; text:string; prompt:string; image?:string; error?:string; model?:string}
+export type Book={setting?:VisualSetting;original?:string;format?:BookFormat;id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
+export type Preview=Pick<Book,'title'|'style'|'cast'|'pages'|'setting'>&{
+  original?:string
   storyNotes?:StoryNote[]
-  outline:{title:string;cast:string;pages:{end:number;prompt:string}[]}
+  outline:{title:string;cast:string;setting?:VisualSetting;pages:{end:number;prompt:string;event?:string;reading?:string}[]}
 }
 type TaskState='running'|'completed'|'stopped'|'failed'|'interrupted'
 type Task=Drawing & {

@@ -1,4 +1,3 @@
-import {readingRanges} from '../shared/readingDensity.ts'
 import {validFormat,capabilities} from '../shared/bookFormat.ts'
 import { Notice } from './errors.ts'
 
@@ -25,8 +24,12 @@ export const samples = [
 ]
 export const audiences=['0–2 岁','3 岁','4–5 岁','6 岁']
 export const defaultAudience=2
-const readingNotes=['认一认、学声音','动作和简单对话','听懂前因后果，翻页有回应','用细节发现因果']
-export const ageHints=readingRanges.map(([low,high],i)=>'每页约 '+low+'–'+high+' 字，'+readingNotes[i])
+export const ageHints=[
+  '用熟悉的事物、声音和短句，让孩子能指认、跟读',
+  '用动作和简单对话讲清发生了什么，让孩子猜一猜、接一句',
+  '让孩子听懂前因后果，翻页后能找到回应',
+  '用细节引导孩子发现线索，理解角色为什么这样做'
+]
 const storyLengthHints=['通常较短，适合一次短共读','通常简短，适合一次共读','通常适中，适合一次共读','可以展开更多情节，适合较长共读']
 const guides=[
   '适合 0–2 岁亲子共读，突出一个熟悉的物体或动作，轮廓清楚，背景简洁。',

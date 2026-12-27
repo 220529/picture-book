@@ -5,6 +5,7 @@ import {api,reason,type Detail,type Home} from '../api'
 import {TextControls,StyleSelect} from '../shared/Controls'
 import {UsageInfo} from '../shared/UsageInfo'
 import {textChoice,rememberText,newDrawing} from '../shared/catalog'
+import {SettingEditor} from './SettingEditor'
 import {draft,rememberDraft} from './draft'
 import {frameFor} from '../../../shared/bookFormat'
 import {forgetEdition} from '../shared/reading'
@@ -18,6 +19,7 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
   const [choice,select]=useState(()=>textChoice(data,'plan'))
   const styles=data.styles.map((style,value)=>({value,label:style.split('，')[0],disabled:style===book.style}))
   const [style,setStyle]=useState(()=>styles.find(o=>!o.disabled)?.value??0)
+  const [setting,adjust]=useState(false)
   const [open,show]=useState(false)
   const [working,setWorking]=useState(false)
   const [error,fail]=useState('')
@@ -26,13 +28,13 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
   const multiple=editions.length>1
   const blocked=busy||working||!!detail.progress||detail.task?.finished===null
   const textGroup=data.textProviders.find(g=>g.id===choice.textProvider&&!g.issue&&!g.needsKey)
-  async function repaginate(){
+  async function repaginate(original=false){
     if((draft.text.story||draft.text.title)&&!await modal.confirm({
       title:'替换制作页尚未提交的草稿？',content:'将《'+book.title+'》的全文复制到制作页。书架中的绘本和已提交的书稿都会保留。',
       okText:'复制全文',cancelText:'取消'
     }))return
     delete draft.original
-    draft.text={title:book.title,story:book.pages.map(p=>p.text).join(''),audience:book.audience,
+    draft.text={title:book.title,story:original&&book.original?book.original:book.pages.map(p=>p.text).join(''),audience:book.audience,
       cast:book.cast,layout:book.layout,style:Math.max(0,data.styles.indexOf(book.style))}
     const choice=newDrawing(data,detail.drawing)
     draft.choice=book.format?{...choice,format:book.format,size:detail.drawing?.size??frameFor(book.format)}:choice
@@ -80,13 +82,16 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         {controls}
         <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show(true)}}>换画风做新版</Button>
         <Dropdown trigger={['click']} disabled={blocked} menu={{items:[
-          {key:'copy',label:'复制全文重新分镜',icon:<CopyOutlined/>},
+          {key:'setting',label:'统一画面设定',icon:<SkinOutlined/>},
+          {key:'copy',label:book.original?'复制共读稿重新分镜':'复制全文重新分镜',icon:<CopyOutlined/>},
+          ...(book.original?[{key:'original',label:'复制原文重新分镜',icon:<CopyOutlined/>}]:[]),
           {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined/>},
           {type:'divider'},
           {key:'remove',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined/>},
           ...(multiple?[{key:'all',label:'删除全部版本',danger:true,icon:<DeleteOutlined/>}]:[])
         ],onClick:({key})=>{
-          if(key==='copy')void repaginate()
+          if(key==='copy'||key==='original')void repaginate(key==='original')
+          else if(key==='setting')adjust(true)
           else if(key==='redraw')redraw()
           else if(key==='remove'||key==='all')void remove(key==='all')
         }}}>
@@ -94,6 +99,12 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         </Dropdown>
       </Space>
     </div>
+    {setting&&<SettingEditor book={book} close={()=>adjust(false)} saveSetting={async value=>{
+      await api('books/setting',{id:book.id,setting:value,before:book.setting})
+      adjust(false)
+      message.success('全书提示词已更新，已有插画已保留。')
+      refresh()
+    }}/>}
     {open&&<Modal open title={'为《'+book.title+'》换画风'} width={640}
       mask={{closable:false}} closable={!working} onCancel={()=>{if(!working)show(false)}} cancelText="取消"
       okText="AI 写提示词并存为新版" onOk={restyle} okButtonProps={{disabled:!textGroup||!choice.textModel}}

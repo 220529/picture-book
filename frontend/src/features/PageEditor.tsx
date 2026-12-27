@@ -1,3 +1,4 @@
+import {type VisualSetting,withSetting,withoutSetting,settingLine} from '../../../shared/visualSetting'
 import type {BookFormat} from '../../../shared/bookFormat'
 import {useState} from 'react'
 import {Alert,Button,Input,Modal} from 'antd'
@@ -6,9 +7,9 @@ import {UsageInfo} from '../shared/UsageInfo'
 import {Field,TextControls,layouts} from '../shared/Controls'
 import {textChoice,rememberText,type TextChoice} from '../shared/catalog'
 
-type Props={data:Home;page:Page;cast:string;pages:Page[];style:string;size?:string;format?:BookFormat;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
-export function PageEditor({data,page,cast,pages,style,size,format,prefix,audience,layout,choice,close,save}:Props){
-  const [current,set]=useState(page)
+type Props={setting?:VisualSetting;data:Home;page:Page;cast:string;pages:Page[];style:string;size?:string;format?:BookFormat;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
+export function PageEditor({data,setting,page,cast,pages,style,size,format,prefix,audience,layout,choice,close,save}:Props){
+  const [current,set]=useState({...page,prompt:setting?withoutSetting(page.prompt):page.prompt})
   const [target,select]=useState(()=>choice??textChoice(data,'plan'))
   const [instruction,change]=useState('')
   const [busy,setBusy]=useState(false)
@@ -27,10 +28,10 @@ export function PageEditor({data,page,cast,pages,style,size,format,prefix,audien
     try{
       if(rewrite){
         rememberText('plan',target)
-        const {prompt}=await api<{prompt:string}>('rewrite',{...target,text:current.text,prompt:current.prompt,cast,instruction,style,size,format,prefix,audience,layout,previous,next})
-        set({...current,prompt})
+        const {prompt}=await api<{prompt:string}>('rewrite',{...target,setting,text:current.text,prompt:current.prompt,cast,instruction,style,size,format,prefix,audience,layout,previous,next})
+        set({...current,prompt:setting?withoutSetting(prompt):prompt})
       }else{
-        await save(current)
+        await save({...current,prompt:withSetting(current.prompt,setting)})
         close()
       }
     }catch(e){fail(reason(e))}finally{setBusy(false)}
@@ -42,7 +43,8 @@ export function PageEditor({data,page,cast,pages,style,size,format,prefix,audien
       <Field label="本页原文"><Input.TextArea disabled={busy} aria-label="本页原文" autoSize={{minRows:2,maxRows:6}} value={current.text}
         onChange={e=>set({...current,text:e.target.value})}/></Field>
     </>}
-    <Field label="最终生图提示词" hint="保存不会发起生图，已有插图将保留。">
+    {setting&&<p className="hint">{settingLine(setting)}</p>}
+    <Field label={setting?'本页生图提示词（自动附上全书设定）':'最终生图提示词'} hint="保存不会发起生图，已有插图将保留。">
       <Input.TextArea aria-label="最终生图提示词" autoSize={{minRows:5,maxRows:12}} maxLength={6000} disabled={busy} value={current.prompt} onChange={e=>set({...current,prompt:e.target.value})}/>
     </Field>
     {group&&<>
@@ -52,7 +54,7 @@ export function PageEditor({data,page,cast,pages,style,size,format,prefix,audien
         <Button loading={busy} disabled={!target.textModel||!current.prompt.trim()} onClick={()=>run(true)}>AI 重写本页</Button>
         <UsageInfo>将本页和相邻页的文字、提示词及修改要求交给「{group.name}」的 {target.textModel}，保存后才会生效。</UsageInfo></div>
     </>}
-    {current.prompt!==page.prompt&&<Button type="link" disabled={busy} onClick={()=>set({...current,prompt:page.prompt})}>恢复原提示词</Button>}
+    {withSetting(current.prompt,setting)!==page.prompt&&<Button type="link" disabled={busy} onClick={()=>set({...current,prompt:setting?withoutSetting(page.prompt):page.prompt})}>恢复原提示词</Button>}
     {error&&<Alert type="error" title={error}/>}
   </Modal>
 }

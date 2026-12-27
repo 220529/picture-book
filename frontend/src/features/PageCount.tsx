@@ -8,7 +8,7 @@ import {suggestEnds,type Pagination} from '../../../shared/pagination'
 
 type Props={
   text:Manuscript;units:string[];issue:string;spread:boolean;print:boolean
-  onChange:(changes:Pagination)=>void
+  onChange:(changes:Pagination & Pick<Manuscript,'adapt'>)=>void
   actual?:Preview;target?:TextChoice;apply:(story:string)=>void;restore?:()=>void
 }
 export function PageCount({text,units,issue,spread,print,onChange,target,apply,restore,actual}:Props){
@@ -16,14 +16,14 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
   const {targetPages:total,pageEnds}=text
   const fixed=total!==undefined
   const images=total?(spread?total/2:total):0
+  const adapt=text.adapt!==false
   const average=images?Math.ceil(wordCount(text.story)/images):0
   const [shortening,shorten]=useState(false)
-  const {high,typical}=readingBudget(text.audience)
+  const {high}=readingBudget(text.audience)
   const planned=pageEnds&&!issue?pageEnds.map((n,i)=>units.slice(pageEnds[i-1]??0,n).join('')):undefined
   const final=actual?.pages.map(p=>p.text)??planned
   const density=final?pageDensity(final,text.audience):undefined
   const dense=density?density.max>high:average>high
-  const suggestion=Math.min(units.length,Math.ceil(wordCount(text.story)/typical))*(spread?2:1)
   const estimate=cuts&&pageDensity(cuts.map((end,i)=>units.slice(cuts[i-1]??0,end).join('')),text.audience)
   const presets=spread?[10,12,14,16]:[10,12,15,16]
   const change=(targetPages?:number)=>onChange({targetPages,pageEnds:undefined})
@@ -41,20 +41,29 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
         </Space.Compact>
       </>}
     </Space>
+    <Space wrap size={[10,6]}>
+      <strong>共读文字</strong>
+      <Segmented aria-label="共读文字" value={adapt?'adapt':'original'}
+        options={[{label:'按情节讲述',value:'adapt'},{label:'保留原文',value:'original'}]}
+        onChange={v=>onChange({adapt:v==='adapt'})}/>
+    </Space>
     <div className="hint" aria-live="polite">
       {issue?<Typography.Text type="danger">{issue}</Typography.Text>:<>
         {fixed&&!!units.length&&<>
-          <span>{images} 幅插画 · 平均每{spread?'跨页':'页'}约 {average} 字。</span>
-          {density&&<span>最多一幅 {density.max} 字。</span>}
-          {dense&&<Typography.Text type="warning">{density?density.over+' 幅偏密':'正文偏密'}，建议每幅约 {high} 字以内。</Typography.Text>}
-          {dense&&suggestion>total&&suggestion<=999&&<Button size="small" type="link" onClick={()=>change(suggestion)}>改为 {suggestion} 页</Button>}
-          {target&&text.story.length<=6000&&wordCount(text.story)>images*2&&<Button size="small" type="link" onClick={()=>shorten(true)}>AI 精简</Button>}
+          <span>{images} 幅插画。</span>
+          {(actual||!adapt)&&<>
+            <span>{actual?.original?'共读稿':'原文'}平均每{spread?'跨页':'页'}约 {actual&&density?Math.round(density.words/images):average} 字。</span>
+            {density&&<span>最多一幅 {density.max} 字。</span>}
+            {dense&&<Typography.Text type="warning">{density?density.over+' 幅偏密':'正文偏密'}，建议试读确认。</Typography.Text>}
+          </>}
+          {!adapt&&target&&text.story.length<=6000&&wordCount(text.story)>images*2&&<Button size="small" type="link" onClick={()=>shorten(true)}>AI 精简</Button>}
           <Button size="small" type="link" onClick={()=>set(pageEnds??actual?.outline.pages.map(p=>p.end)??suggestEnds(units,images,text.audience))}>
             {pageEnds?'调整已锁定分页':'预览分页'}
           </Button>
           {pageEnds&&<Button size="small" type="link" onClick={()=>change(total)}>解除锁定</Button>}
         </>}
-        {!fixed&&'按故事情节安排翻页。'}
+        {pageEnds?'沿用已锁定的翻页点。':'先理清故事线，按关键情节安排翻页。'}
+        {adapt?'再按年龄写共读稿，精简重复描写，保留原文可对照。':'逐字保留原文。'}
         {spread?(print?'每幅占左右两页，印刷另加 1 页扉页。':'每幅占左右两页，可导出整幅和单页。'):print?'封面、扉页另计。':''}
       </>}
     </div>
@@ -63,7 +72,7 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
       apply={story=>{shorten(false);apply(story)}}/>}
     {cuts&&estimate&&<Modal title={'分页预览 · '+total+' 页正文'} open width={690} onCancel={()=>set(undefined)}
       onOk={()=>{onChange({pageEnds:cuts});set(undefined)}} okText="锁定这组分页" cancelText="取消">
-      <p className="hint">{actual?'按当前分镜展示。':'本地试排，原文不变。'}可移动相邻页的文字。锁定后 AI 按这组分页配图，否则由 AI 决定翻页位置。</p>
+      <p className="hint">{actual?'按当前分镜展示原文范围。':'本地按标点和篇幅试排，仅供手动调整。'}锁定后 AI 沿用这些翻页点，未锁定时由 AI 分析故事线。{adapt&&'共读稿会在分镜时逐段编写。'}</p>
       <p className="hint" aria-live="polite">共 {estimate.words} 字，最多一幅 {estimate.max} 字。{estimate.over>0&&
         <Typography.Text type="warning">有 {estimate.over} 幅超过 {high} 字，可移到相邻页或返回精简。</Typography.Text>}</p>
       <div className="cut-list">{cuts.map((end,i)=>{

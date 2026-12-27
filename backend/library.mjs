@@ -4,6 +4,8 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {Notice} from './errors.ts'
 import {bookPath,prepareFolder} from './folders.mjs'
+import {checkedPrompt} from './planning.mjs'
+import {checkedSetting} from './setting.mjs'
 import {layoutFor} from './story.mjs'
 import {exportBook,bookFiles,trashBookFiles} from './books/files.mjs'
 import {sendToTrash} from './books/systemTrash.mjs'
@@ -114,6 +116,21 @@ export class Library {
       return row
     })
   }
+  setVisualSetting(id,raw,before){
+    const setting=checkedSetting(raw,true)
+    this.transaction(()=>{
+      const book=this.book(id)
+      if(JSON.stringify(book.setting)!==JSON.stringify(checkedSetting(before))||
+        this.db.prepare('SELECT 1 FROM draw_jobs WHERE book=? AND finished IS NULL').get(id))
+        throw new Notice('画面设定已更新或正在绘制，请刷新后再试。')
+      const update=this.db.prepare('UPDATE pages SET prompt=? WHERE book=? AND num=?')
+      for(const page of book.pages)update.run(checkedPrompt(page.prompt,setting),id,page.num)
+      this.db.prepare('INSERT INTO book_context(book,setting) VALUES(?,?) ON CONFLICT(book) DO UPDATE SET setting=excluded.setting')
+        .run(id,JSON.stringify(setting))
+      this.markExport(id)
+    })
+    this.export(id)
+  }
   edit(id,num,text,prompt,before){
     if(typeof text!=='string'||!text.trim())throw new Notice('请填写本页文字。')
     this.transaction(()=>{
@@ -125,7 +142,7 @@ export class Library {
       const source=book.pages.map(p=>p.text).join('')
       if(source.length>6000)throw new Notice('整本故事最多 6000 字。')
       this.db.prepare('UPDATE books SET source=? WHERE id=?').run(source,id)
-      this.db.prepare('UPDATE pages SET text=?,prompt=? WHERE book=? AND num=?').run(text,prompt,id,num)
+      this.db.prepare('UPDATE pages SET text=?,prompt=? WHERE book=? AND num=?').run(text,checkedPrompt(prompt,book.setting),id,num)
       this.markExport(id)
     })
     this.export(id)
@@ -135,7 +152,8 @@ export class Library {
     if(!book) throw new Notice('未找到这本书。')
     const pages=this.db.prepare('SELECT * FROM pages WHERE book=? ORDER BY num').all(id)
     const spec=this.db.prepare('SELECT spec FROM book_formats WHERE book=?').get(id)?.spec
-    return {...book,...(spec&&{format:JSON.parse(spec)}),pages:pages.map(p=>({...p,layout:layoutFor(book.layout,p.text)}))}
+    const {original,setting}=this.db.prepare('SELECT original,setting FROM book_context WHERE book=?').get(id)??{}
+    return {...book,...(original&&{original}),...(setting&&{setting:JSON.parse(setting)}),...(spec&&{format:JSON.parse(spec)}),pages:pages.map(p=>({...p,layout:layoutFor(book.layout,p.text)}))}
   }
   folderName(id){
     const row=this.db.prepare('SELECT name FROM book_folders WHERE book=?').get(id)
@@ -154,17 +172,20 @@ export class Library {
     if(!sameComposition(format,input.format))throw new Notice('绘本用途或跨页设置已变化，请先重新分镜。')
     if(saved.targetPages!==input.targetPages||
       JSON.stringify(saved.pageEnds)!==JSON.stringify(input.pageEnds))throw new Notice('分页要求已变化，请先重新分镜。')
+    if(JSON.stringify(checkedSetting(input.outline?.setting))!==JSON.stringify(book.setting))throw new Notice('全书画面设定已变化，请核对后再生成。')
     if(storyNeedsReview(book))throw new Notice('请先打开书稿，检查故事的开头、衔接和结尾。')
     const pages=input.outline?.pages
-    if(book.source!==String(input.story??'').replace(/\r\n?/g,'\n').trim()||!Array.isArray(pages)||
-      book.pages.length!==pages.length||book.outline.pages.some((p,i)=>p.end!==pages[i]?.end))
+    if((book.original??book.source)!==String(input.story??'').replace(/\r\n?/g,'\n').trim()||!Array.isArray(pages)||
+      !!saved.adapt!==!!input.adapt||book.pages.length!==pages.length||
+      book.outline.pages.some((p,i)=>p.end!==pages[i]?.end||p.reading!==pages[i]?.reading))
       throw new Notice('正文或分页已变化，请重新分镜后再生成。')
   }
-  create({title,source,style,cast,pages,audience,layout,format},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
+  create({title,source,original,setting,style,cast,pages,audience,layout,format},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
     const id=randomUUID()
     const name=prepareFolder(this.folder,{id,title:storyId?title+' · '+style.split('，')[0]:title})
     const task=this.transaction(()=>{
       this.db.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?)').run(id,title,source,style,cast,new Date().toISOString(),audience,layout)
+      if(original||setting)this.db.prepare('INSERT INTO book_context(book,original,setting) VALUES(?,?,?)').run(id,original??null,setting?JSON.stringify(setting):null)
       if(format)this.db.prepare('INSERT INTO book_formats(book,spec) VALUES(?,?)').run(id,JSON.stringify(format))
       if(storyId)this.db.prepare('INSERT INTO book_editions(book,story) VALUES(?,?)').run(id,storyId)
       if(reference)this.db.prepare('INSERT INTO book_references VALUES(?,?)').run(id,reference)

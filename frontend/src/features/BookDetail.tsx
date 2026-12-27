@@ -194,7 +194,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         </Space>
       </Card>
     }}</Pages>
-    {editing&&<PageEditor page={editing} cast={book.cast} data={data} pages={book.pages}
+    {editing&&<PageEditor setting={book.setting} page={editing} cast={book.cast} data={data} pages={book.pages}
       style={book.style} size={drawing?.size} format={book.format} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
       save={async({num,text,prompt})=>{
         await api('edit',{id,page:num,text,prompt,before:editing})

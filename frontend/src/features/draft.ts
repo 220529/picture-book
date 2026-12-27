@@ -10,7 +10,7 @@ export type Draft={text:Manuscript;original?:string;choice?:Drawing;plan?:Prompt
 export function currentPreview(plan:PromptPlan|undefined,text:Manuscript,size?:string,format?:Drawing['format']){
   if(!plan||size!==plan.size||!sameComposition(format,plan.format))return
   const input=plan.input
-  if(input.story!==text.story||input.audience!==text.audience||input.style!==text.style||
+  if(!!input.adapt!==!!text.adapt||input.story!==text.story||input.audience!==text.audience||input.style!==text.style||
     input.layout!==text.layout||input.freedom!==text.freedom||input.targetPages!==text.targetPages||
     JSON.stringify(input.pageEnds)!==JSON.stringify(text.pageEnds)||
     (input.prefix??'')!==(text.prefix??'')||(input.cast??'')!==(text.cast??''))return

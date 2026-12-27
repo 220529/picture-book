@@ -80,7 +80,7 @@ test('手工配置和页面增删共用 auth.json，Key 不进接口、数据库
   assert(!JSON.stringify(state).includes('fixture'))
   assert.equal((await f.send('/auth.json')).status,404)
   assert.deepEqual(f.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(t=>t.name),
-    ['book_drawing','book_editions','book_folders','book_formats','book_references','books','draw_jobs','draw_pages','manuscript_trials','manuscripts','pages','pending_exports'])
+    ['book_context','book_drawing','book_editions','book_folders','book_formats','book_references','books','draw_jobs','draw_pages','manuscript_trials','manuscripts','pages','pending_exports'])
   const {id}=await f.api('create',{...story,provider:'main',count:2,draw:true})
   await f.complete(id)
   assert.deepEqual(sent,Array(2).fill(['studio.invalid',config.key]))

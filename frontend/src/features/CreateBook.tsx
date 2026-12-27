@@ -8,13 +8,15 @@ import {artPreferences,rememberArt} from '../shared/artPreferences'
 import {planBudget,retryLimits} from '../../../shared/planLimits'
 import {storyNeedsReview} from '../../../shared/storyReview'
 import {Pages,PromptInfo} from '../shared/Pages'
-import {PlanInfo,StoryReview} from './StoryReview'
+import {PlanInfo,StoryReview,Storyline} from './StoryReview'
 import {UsageInfo} from '../shared/UsageInfo'
 import {drawIssue} from '../shared/options'
 import {cacheKey,createBook,openManuscript,type PageTrial,type Stored} from './manuscript'
 import {TrialStatus} from '../shared/TrialStatus'
 import {capabilities,frameFor,formatFromSize,formats} from '../../../shared/bookFormat'
 import {PurposeSelect} from '../shared/ArtPicker'
+import {SettingEditor} from './SettingEditor'
+import {settingFields} from '../../../shared/visualSetting'
 import {PageEditor} from './PageEditor'
 import {PageTrialImage,SceneTrial,shrinkTrial} from './SceneTrial'
 import {StorySources} from '../shared/StorySources'
@@ -66,6 +68,7 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
 
 function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:(draft:Stored)=>void}){
   const {message,modal}=App.useApp()
+  const [setting,adjust]=useState(false)
   const [advanced,setAdvanced]=useState(false)
   const status=saved&&data.manuscripts.find(t=>t.id===saved.task.id)
   const working=saved&&inProgress(saved.task)?(status&&inProgress(status)?status:saved.task):undefined
@@ -131,7 +134,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     draft.choice=next
     setDrawing(next)
     rememberDrawing(next)
-    update({targetPages:undefined,pageEnds:undefined,...plan.input,title:text.title})
+    update({targetPages:undefined,pageEnds:undefined,adapt:undefined,...plan.input,title:text.title})
   }
   async function confirmStory(){
     if(!plan||!needsReview||saving)return
@@ -148,7 +151,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         rememberDraft()
       }
       setPlan(draft.plan)
-      message.success('已保留原文，可以检查分镜和试画了。')
+      message.success('已确认正文，可以检查分镜和试画了。')
     }catch(e){message.error(reason(e))}finally{setSaving(false)}
   }
   const imageGroup=data.imageProviders.find(p=>p.id===drawing.provider)
@@ -164,7 +167,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     if(!ref){draft.submission=id;rememberDraft()}
     rememberText('plan',choice)
     const result=await api<{id:string;book?:string;task?:Stored['task']}>('manuscripts/start',{
-      id,revision,rewrite,text,choice:drawing,target:choice,reference,retryLimit
+      id,revision,rewrite,text:rewrite?text:{...text,adapt:text.adapt??true},choice:drawing,target:choice,reference,retryLimit
     })
     const current=draft.text===snapshot
     if(!saved&&current)clearDraft()
@@ -183,7 +186,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     const group=data.textProviders.find(s=>s.id===target.textProvider)
     if(!group||!target.textModel.trim())return
     if(!writing&&plan&&!await modal.confirm({title:'重新分镜并替换原提示词？',
-      content:'成功后将替换上次分镜和手动编辑的提示词。'+trialWarning,okText:'重新分镜',cancelText:'保留原稿'}))return
+      content:(text.adapt!==false?'将按故事线重新分镜，逐段编写共读稿，保留故事原文。':'将逐字保留故事原文。')+'成功后会替换上次分镜和手动编辑的提示词。'+trialWarning,okText:'重新分镜',cancelText:'保留原稿'}))return
     const snapshot=draft.text
     setTask(mode)
     setError('')
@@ -321,8 +324,9 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     <ConfigProvider componentDisabled={saving||thinking}>
     <div inert={!!working}>
     {saved&&!working&&preview&&<Alert className="plan-ready" type={needsReview?'warning':'success'} showIcon
-      title={'《'+preview.title+'》 · '+preview.pages.length+(spread?' 幅跨页插画 · '+preview.pages.length*2+' 页正文':' 页分镜')+'已保存'}
-      action={<Button size="small" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>{needsReview?'检查故事':'检查提示词'}</Button>}/>}
+      title={'《'+preview.title+'》 · '+preview.pages.length+(spread?' 幅跨页插画 · '+preview.pages.length*2+' 页正文':' 页分镜')+'已保存'+(preview.original?' · 共读稿 '+wordCount(preview.pages.map(p=>p.text).join(''))+' 字':'')}
+      action={<Space wrap><Storyline book={preview} spread={spread}/>
+        <Button size="small" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>{needsReview?'检查故事':'检查提示词'}</Button></Space>}/>}
     <div className="split">
       <Card className="manuscript">
         <Field label="书名" action={!saved&&<Button type="link" size="small" onClick={example}>填入小故事</Button>}>
@@ -347,7 +351,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         {hasText&&<p className="hint" id="story-planning">
           {filled?'分镜':'写作'} · {filled?choice.textModel:writer.textModel}
           <UsageInfo>
-            {filled?'将故事和插画要求发给文本服务，按情节分镜并检查故事。写完不会自动生图。':'仅凭书名无法核实具体译本，需要逐字保留时请粘贴原文。'}
+            {filled?'将故事和插画要求发给文本服务，先梳理故事线，再按情节分镜、安排共读文字和画面。写完不会自动生图。':'仅凭书名无法核实具体译本，需要逐字保留时请粘贴原文。'}
             {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'达到长度限制时提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
           </UsageInfo>
         </p>}
@@ -393,8 +397,8 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           </Field>}
           </>}
           <Divider titlePlacement="start">画面要求</Divider>
-          <Field label="全书插画要求（选填）">
-            <Input.TextArea aria-label="全书插画要求" placeholder="例如，主角始终围着绿围巾。" maxLength={300}
+          <Field label="全书插画要求（选填）" hint="AI 会统一全书的时代、服饰和建筑，包括配角和路人。想指定背景时可写在这里。">
+            <Input.TextArea aria-label="全书插画要求" placeholder="例如，故事发生在古典欧洲小镇，街坊穿亚麻衬衫、马甲或长裙。" maxLength={300}
               value={text.prefix??''} onChange={e=>update({prefix:e.target.value})} autoSize={{minRows:2,maxRows:5}}/>
           </Field>
         <Field label="角色外观（选填）">
@@ -432,8 +436,13 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
       }}/>}
       <div className="row">
         <Space wrap>
+          <Storyline book={preview} spread={spread}/>
+          {ref&&<Button size="small" onClick={()=>adjust(true)}>统一画面设定</Button>}
           <PlanInfo book={preview} from={plan.from} providers={data.textProviders}/>
-          {preview.cast&&<Popover title="人物与场景" content={<p className="prompt-info">{preview.cast}</p>}>
+          {(preview.cast||preview.setting)&&<Popover title="人物与场景" content={<div className="prompt-info">
+            {preview.setting&&settingFields.map(({key,label})=><p key={key}><strong>{label}　</strong>{preview.setting![key]}</p>)}
+            {preview.cast&&<p>{preview.cast}</p>}
+          </div>}>
             <Button type="link" size="small">人物与场景</Button>
           </Popover>}
         </Space>
@@ -461,7 +470,18 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
       }}</Pages>
     </Card>}
     </div>
-    {editing&&preview&&plan&&<PageEditor data={data} page={editing} choice={choice} cast={preview.cast} pages={preview.pages}
+    {setting&&ref&&preview&&<SettingEditor draft book={preview} close={()=>adjust(false)}
+      saveSetting={async value=>{
+        const next=await api<{revision:number;plan:PromptPlan}>('manuscripts/setting',{...ref,setting:value})
+        draft.plan=next.plan
+        setRevision(next.revision)
+        rememberDraft(next.revision)
+        setPlan(next.plan)
+        adjust(false)
+        message.success('已将画面设定应用到全部分镜')
+        refresh()
+      }}/>}
+    {editing&&preview&&plan&&<PageEditor setting={preview.setting} data={data} page={editing} choice={choice} cast={preview.cast} pages={preview.pages}
       style={preview.style} size={drawing.size} format={drawing.format} audience={text.audience} prefix={text.prefix} layout={text.layout} close={()=>edit(undefined)}
       save={async({num,text,prompt})=>{
         if(ref){
