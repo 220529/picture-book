@@ -2,6 +2,8 @@
 
 给家长和孩子共读的本机应用。可粘贴中文故事，也可用文本 AI 创作，再按页配图。每本书可以单独选择图片服务、模型和并发数。书架可以重读、续画和单独重画一页。
 
+接着开发请看[开发进度与下一步验收](绘本创作与交付路线图.md#开发进度)和[换机开发步骤](#换机开发)。本机版使用 `master` 分支。
+
 默认按 **4–5 岁** 设计。第一次打开「制作绘本」，点「填入小故事」或粘贴故事。先定画风和角色，再选文本模型，点「AI 写提示词」开始分镜。分镜完成后可以存为草稿，逐页改提示词，试画一页，确认后画整本。**每次试画可能收费。选「采用为本页插画」后，画整本时会跳过已采用的页面。**
 
 ## 使用
@@ -91,7 +93,7 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 **发到抖音**　一本故事绘本发一条多图作品。解压后可用 Mac 快捷命令打开成图目录、复制文案和打开创作者中心，也可把图片传到手机。在抖音核对页序和文字遮挡，按要求声明 AI 内容，选好可见范围后本人确认发布。配乐可选。详见[绘本发布到抖音的方案](绘本发布到抖音的方案.md)。
 
-### 同一故事的不同画风
+### 同一故事的不同版本
 
 - 在绘本详情点「换画风做新版」，选画风和文本模型。确认后，AI 按原有分页重写提示词，另存一份草稿。原版保留，新版不带旧参考图。审完提示词后再绘制，两个步骤可能分别计费。
 - 想保留正文、分页与画风，重新安排角色和场景时，选「更多 → 重新设计插画」。可填写画面要求。文本服务根据书名和逐页正文重新设计，生成独立草稿，原版的角色表、提示词和参考图不会传入。检查后再决定是否绘制。
@@ -128,6 +130,21 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 [线上版架构图](线上版架构图.md) · [详细设计、登录权限与部署预算](线上版架构与安全设计.md)
 
+### 换机开发
+
+本机版内测可从空书库开始。首次克隆见[使用](#使用)。已有仓库时，先用 `git status` 确认本地改动已妥善保存，再在项目根目录执行以下命令。
+
+```sh
+git switch master
+git pull --ff-only origin master
+pnpm install --frozen-lockfile
+npm start
+```
+
+打开 [本机书架](http://localhost:47821/)。Git 同步代码和文档，书库、对话、模型密钥和 `output/` 下的本机示例不会随代码同步。开发和离线测试都可以使用空书库。实际调用模型前，在「设置」中配置本机服务。确实需要带走现有绘本时，再按[迁移整份书库的步骤](#换一台-mac-继续使用)操作。
+
+### 开发服务
+
 前后端在同一个 pnpm 工作区。前端使用 React 19、TypeScript、Vite 和 Ant Design 6。后端由 Node.js 24 直接运行，使用 TypeScript 编写路由表、业务服务和绘制队列，使用 JavaScript ES 模块处理 HTTP、SQLite、模型协议和文件读写。日常使用只需 `npm start`。开发时可以在仓库根目录分别启动两个终端，已运行 `npm start` 时可复用其后端。
 
 - `npm run dev:backend` 启动 Node.js 接口服务，端口 47821。后端改动需手动重启，避免保存代码时打断绘制。
@@ -142,7 +159,9 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 | 页面与交互 | [导航和页面入口](frontend/src/app/LibraryApp.tsx)、[功能页面](frontend/src/features/)、[公共控件](frontend/src/shared/Controls.tsx)、[主题](frontend/src/app/theme.ts) | 书架、制作、详情、和 AI 写故事、设置。全局颜色和控件尺寸在主题文件中调整 |
 | 本机接口 | [启动入口](backend/server.mjs)、[HTTP 服务](backend/http/server.mjs)、[路由表](backend/http/routes.ts)、[前端请求与类型](frontend/src/api/index.ts) | 启动时组装服务。HTTP 层校验来源和请求大小，提供网页和图片，按路由表调用业务服务 |
 | 服务和模型 | [分组管理](backend/models/registry.ts)、[模型服务](backend/models/service.ts)、[连接与校验](backend/models/connection.mjs)、[文本请求](backend/text.mjs)、[图片请求](backend/provider.mjs) | 分别解析两类配置，管理占用状态和试画。Key 只在后端解析，不能随接口响应或离线绘本导出 |
-| 故事与分页 | [故事与插画设置](backend/story.mjs)、[AI 分镜与改词](backend/planning.mjs)、[正文检查](shared/storyReview.ts)、[离线阅读](backend/reader.mjs) | 由模型给出翻页位置和完整提示词，程序核对顺序和原文覆盖范围 |
+| 故事与分页 | [故事线](backend/storyline.mjs)、[分镜与改词](backend/planning.mjs)、[正文检查](shared/storyReview.ts) | 先按情节确定翻页点，再生成共读文字，核对页序和原文覆盖范围 |
+| 插画连贯性 | [全书画面设定](backend/setting.mjs)、[视角与状态](backend/continuity.mjs)、[同景识别](shared/scene.ts)、[参考图开关](frontend/src/shared/SceneReference.tsx) | 展开每幅画的固定布局和当页状态，根据相同布局找到可参考的首图 |
+| 版本与阅读 | [版本管理](frontend/src/features/Editions.tsx)、[站内阅读](frontend/src/features/Reader.tsx)、[离线阅读](backend/reader.mjs) | 换画风、重新设计插画、选择版本、阅读排版与翻页 |
 | 文本对话 | [对话历史](backend/chat/history.mjs)、[回复识别和上下文](backend/chat/replies.ts)、[对话页](frontend/src/features/TextAI.tsx) | 按天保存完整问答，限制每次发送的上下文，分开处理成稿和普通回复 |
 | 绘本和绘制 | [绘本服务](backend/books/service.ts)、[绘制队列](backend/drawing/queue.ts)、[任务记录和恢复](backend/drawing/store.mjs) | 绘本服务选择分组和待画页。队列管理并发、停止和失败。任务记录负责发送前登记、确认图片和重启核对 |
 | 保存与导出 | [书库](backend/library.mjs)、[文件写入](backend/books/files.mjs)、[目录处理](backend/folders.mjs)、[SQLite 表结构](database/schema.sql) | 保存文字与配图、关联书名目录，更新离线阅读文件 |
@@ -156,6 +175,10 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 3. 详情页通过 `POST /api/drawing` 保存该书的分组、模型和并发数。`POST /api/draw` 负责续画或画指定页，`POST /api/stop` 按绘本编号停止。修改默认分组不会替换正在执行的任务。
 4. 前端通过 `GET /api/home`、`GET /api/book/<绘本编号>` 和 `GET /api/progress` 轮询进度。阅读链接使用固定编号，实际路径由 `book_folders` 表映射到书名目录。
 
+已有绘本可用 `POST /api/books/restyle` 另存新版草稿。传 `style` 时换画风，传 `design` 时按原分页和画风重新设计插画。两者互斥。`design` 可传空字符串让模型自行设计。两个操作都调用文本服务，待确认绘制后才调用图片服务。
+
+正式绘制时，`POST /api/create` 和 `POST /api/draw` 可传 `useScenes: true`。队列按提示词中相同的「场景布局」分组，同一视角的后续页等待首图保存，其他组可在本批内并行。「本页状态」允许逐页变化。此开关默认关闭，重新打开绘本时需重新选择。
+
 绘本详情中的 `task` 是最近一次任务，`reviews` 包含历次任务中仍需核对的页。续画传入 `after` 指明界面看到的最近任务编号，首次为 0。单页重发传入 `page` 和该页的 `reviewJob`。批量重发待核对的缺图页时，按页序传入全部对应的 `retryReviews: [{num,job}]` 和 `after`。上次请求已变化时需刷新确认。保留旧图使用 `POST /api/keep`，重建待更新的离线文件使用 `POST /api/export`。
 
 `draw_jobs` 保存每次确认的分组编号、模型、并发和起止时间。`draw_pages` 逐页记录状态，先提交 `sending` 和本次图片文件编号才发请求。若在这两步之间退出，页面也会标为待核对。书库与图片指针提交后，`pending_exports` 记录尚未完成的离线导出。绘制任务表只记服务来源（协议、域名和端口），不记录地址路径、Key 或提示词副本。
@@ -166,6 +189,8 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 运行 `node --test test/editions.test.mjs` 检查换画风、同页切换、系统废纸篓和整本重画。
 
+运行 `node --test test/storyline.test.mjs test/scene.test.mjs` 检查[故事线和共读稿](test/storyline.test.mjs)、[场景范围、重新设计和首图调度](test/scene.test.mjs)。用例自带短故事和模拟回复，无需模型密钥或旧书库。
+
 单独运行 `node --test test/recovery.test.mjs` 可验证[异常恢复](test/recovery.test.mjs)。测试只终止自己创建的临时子进程，核对重启后的实际请求次数、图片、书库和离线阅读文件。
 
 运行 `node --test test/chat.test.mjs` 检查[聊天和书稿](test/chat.test.mjs)，包括跨日续聊、分组隔离、历史损坏、标题提取和复用已生成的分页。
@@ -175,6 +200,8 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 运行 `node --test test/story-review.test.mjs test/manuscripts.test.mjs test/art.test.mjs` 检查故事衔接与结尾、分镜重试、分组配置、出场角色、试画复用和手动修改。
 
 ## 换一台 Mac 继续使用
+
+以下步骤仅适用于同时带走现有书库。只接着写代码请直接用[换机开发](#换机开发)。
 
 1. **原机先停服。** 在「创作任务」确认分镜、试画和绘制已经结束，保存手改内容，在启动服务的终端按 Ctrl+C。用访达压缩项目根目录的整个 `data` 文件夹。压缩包含明文 Key 和私人故事，请通过加密渠道传输，留在 Git 仓库之外。
 2. **新机更新代码。** 使用 Node.js 24 和 pnpm 10。首次使用按上方安装说明克隆项目，已有仓库则在项目根目录运行 `git pull --ff-only`。执行 `pnpm install --frozen-lockfile`。先不要启动服务。
