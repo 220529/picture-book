@@ -237,6 +237,29 @@ test('确认成书与关闭书稿一同提交，同一书稿重复确认不重�
   assert.equal(paints,1)
 })
 
+test('仅有引文未匹配时不计入故事问题，可直接试画和成书，正文原样保留',async t=>{
+  let plans=0
+  const f=await fixture(t,async url=>{
+    if(!url.pathname.endsWith('/responses'))return reply(picture)
+    plans++
+    return reply({output_text:JSON.stringify({opening:'雨伞',ending:'雨伞掉到草地上了',pages:[{end:1,prompt:'小雨伞'}]})})
+  })
+  const d=sample((await f.api('configure',writer)).id)
+  const provider=(await f.api('configure',config)).id
+  await f.api('manuscripts/start',d)
+  const {plan,task}=await done(f,d.id)
+  assert.equal(plan.book.storyNotes[0].unverified,true)
+  const manuscript={id:d.id,revision:task.revision}
+  const {manuscripts}=await f.api('home')
+  assert.equal(manuscripts[0].storyIssues,0)
+  assert(!JSON.stringify(manuscripts).includes('unverified'))
+  const trial=await f.api('manuscripts/trial',{...manuscript,num:1,choice:{...d.choice,provider}})
+  assert(trial.ticket)
+  const {id}=await f.api('create',{...d.text,provider,size:d.choice.size,draw:true,count:1,outline:plan.book.outline,manuscript})
+  assert.equal((await f.complete(id)).source,d.text.story)
+  assert.equal(plans,1)
+})
+
 test('故事缺口在重写插画和重启后仍保留，试画和生成均须先处理，确认原文只对该版有效',async t=>{
   let plans=0
   const images=[]
@@ -348,4 +371,48 @@ test('意外退出留下的排队和发送记录只恢复书稿，绝不重试',
     assert.equal(record.text.story,d.text.story)
   }
   assert.equal(calls,0)
+})
+
+test('固定正文页数可用自然长短的场景，翻页点只在主动锁定后约束，跨页保存和生成都核对数量',async t=>{
+  let calls=0
+  const f=await fixture(t,async(url,key,body)=>{
+    const request=JSON.parse(body).input
+    calls++
+    assert.match(request,/恰好返回 2 个分镜/)
+    assert.doesNotMatch(request,/页数由情节决定|每页约|建议的 end/)
+    assert.match(request,/书脊/)
+    if(calls>1)assert.match(request,/锁定分页/)
+    return reply({output_text:JSON.stringify({opening:'风停了',ending:'小船到岸了',cast:{},
+      pages:[{end:1,roles:[],scene:'平静的湖面'},{end:4,link:'一束光穿过云层',roles:[],scene:'湖边的小船'}]})})
+  })
+  const {id}=await f.api('configure',writer)
+  const d=sample(id)
+  Object.assign(d.text,{story:'风停了。一束光穿过云层。彩虹架起了桥。小船到岸了。',targetPages:4,layout:'float'})
+  d.choice.format={kind:'print',width:148,height:210,bleed:3,spread:true}
+  await assert.rejects(f.api('manuscripts/start',{...d,text:{...d.text,targetPages:3}}),/偶数/)
+  await assert.rejects(f.api('manuscripts/start',{...d,text:{...d.text,targetPages:12}}),/最多/)
+  assert.equal(calls,0)
+  await f.api('manuscripts/start',d)
+  const first=await done(f,d.id)
+  assert.equal(first.task.state,'ready')
+  assert.equal(first.plan.book.pages[0].text,'风停了。')
+  assert.match(first.plan.book.pages[0].prompt,/书脊/)
+  assert.equal(first.plan.book.pages.map(p=>p.text).join(''),d.text.story)
+  const changed={...d,text:{...d.text,pageEnds:[2,4]},revision:1}
+  await f.api('manuscripts/start',changed)
+  const failed=await done(f,d.id)
+  assert.equal(failed.task.state,'failed')
+  assert.match(failed.error,/锁定/)
+  assert.equal(failed.plan.book.pages[0].text,'风停了。')
+  await f.api('manuscripts/start',{...d,text:{...d.text,pageEnds:[1,4]},revision:2})
+  await done(f,d.id)
+  await f.restart()
+  const restored=await open(f,d.id)
+  assert.deepEqual(restored.text.pageEnds,[1,4])
+  assert.equal(restored.text.targetPages,4)
+  const input={...restored.text,...restored.choice,provider:undefined,manuscript:{id:d.id,revision:3},outline:restored.plan.book.outline}
+  await assert.rejects(f.api('create',{...input,targetPages:6}),/分页要求/)
+  const book=await f.api('create',input)
+  assert.equal((await f.api('book/'+book.id)).book.format.spread,true)
+  assert.equal(calls,3)
 })

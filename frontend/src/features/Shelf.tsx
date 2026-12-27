@@ -4,7 +4,9 @@ import {DeleteOutlined,ArrowRightOutlined,PlusOutlined,SearchOutlined,CommentOut
 import {imageUrl,type Home} from '../api'
 import {editionOptions,groupShelf,shelfStatus} from '../shared/options'
 import {ManuscriptRows} from './Tasks'
-import {layouts,purposes,shelfPurpose} from '../shared/artPreferences'
+import {kinds,names} from '../../../shared/bookFormat'
+import {PurposeTag} from '../shared/PurposeTag'
+import {layouts,shelfPurpose} from '../shared/artPreferences'
 import {bookmark,lastEdition} from '../shared/reading'
 import {Picture} from '../shared/Picture'
 import {ReadButton} from './ReadButton'
@@ -13,7 +15,6 @@ import {BatchDelete} from './BatchDelete'
 function labels(book:Home['shelf'][number]){
   const layout=book.layout==='side'?'图上文下':layouts[book.layout??'']
   return [
-    shelfPurpose(book.size),
     {name:book.style.split('，')[0],title:'插画风格 · '+book.style},
     {name:layout,title:'图文排版 · '+layout}
   ].filter(item=>item.name)
@@ -43,9 +44,9 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
     const choices=versions.map(book=>{
       const job=jobs.find(j=>j.id===book.id)
       return {book,job,status:shelfStatus(book,job)}
-    }).filter(({book,status})=>(purpose==='全部用途'||purpose===shelfPurpose(book.size).name)&&
+    }).filter(({book,status})=>(purpose==='全部用途'||purpose===shelfPurpose(book.size,book.format).name)&&
       (filter==='全部'||(filter==='可阅读'?status.read:!status.read))&&
-      (!keyword||[book.title,...labels(book).map(t=>t.name)].some(value=>value.toLowerCase().includes(keyword))))
+      (!keyword||[book.title,shelfPurpose(book.size,book.format).title,...labels(book).map(t=>t.name)].some(value=>value.toLowerCase().includes(keyword))))
     const last=versions.length>1?lastEdition(story):null
     const entry=choices.find(x=>x.book.id===selected[story])??choices.find(x=>x.job)
       ??choices.find(x=>x.status.read&&x.book.id===last)??choices.find(x=>x.status.read)??choices.at(-1)
@@ -73,7 +74,7 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
       {(!!shelf.length||filtering)&&<div className="shelf-filters">
         <Segmented block aria-label="绘本状态" options={['全部','可阅读','制作中']} value={filter} onChange={v=>{select([]);choose(v)}}/>
         <Select aria-label="绘本用途" value={purpose} onChange={v=>{select([]);setPurpose(v)}}
-          options={['全部用途',...purposes.map(p=>p.name)].map(value=>({value,label:value}))}/>
+          options={['全部用途',...kinds.map(k=>names[k])].map(value=>({value,label:value}))}/>
         <Input aria-label="搜索书名或标签" placeholder="搜书名或标签" prefix={<SearchOutlined/>} allowClear value={query}
           onChange={e=>{select([]);search(e.target.value)}}/>
       </div>}
@@ -99,12 +100,12 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
           <div className="row"><h3><a tabIndex={batch?-1:0} href={href}>{b.title}</a></h3><Tag color={color}>{state}</Tag></div>
           {versions.length>1&&<Select aria-label={b.title+'的画风'} style={{width:'100%',marginTop:10}} value={b.id}
             options={editionOptions(versions)} onChange={id=>{select(ids=>ids.filter(key=>key!==b.id));pick({...selected,[story]:id})}}/>}
-          <div className="book-tags">{labels(b).map(tag=><Tag key={tag.title} title={tag.title} variant="filled">{tag.name}</Tag>)}</div>
+          <div className="book-tags"><PurposeTag format={b.format} size={b.size}/>{labels(b).map(tag=><Tag key={tag.title} title={tag.title} variant="filled">{tag.name}</Tag>)}</div>
           <p className="hint">{job?(group?.name||'原分组已删除')+' · '+b.model:(b.audience!==undefined?data.audiences[b.audience]+' · ':'')+(versions.length>1?versions.length+' 个版本 · ':'')+new Date(b.created).toLocaleDateString('zh-CN')}</p>
           {job&&<Progress size="small" percent={Math.floor(100*job.done/job.total)} showInfo={false}/>}
-          <div className="row foot"><span>{done?b.total+' 页':b.ready+' / '+b.total+' 页已配图'}</span>
+          <div className="row foot"><span>{b.format?.spread?b.total*2+' 页 · '+b.ready+' / '+b.total+' 幅':done?b.total+' 页':b.ready+' / '+b.total+' 页已配图'}</span>
             {read?<ReadButton id={b.id} storyId={story} disabled={batch} onClose={()=>reread(n=>n+1)}
-              label={page?'接着读 · 第 '+page+' 页':label}/>:
+              label={page?'接着读 · 第 '+page+(b.format?.spread?' 幅':' 页'):label}/>:
               <Button type="link" tabIndex={batch?-1:0} href={href}>{label}<ArrowRightOutlined/></Button>}</div>
         </Card>
       })}

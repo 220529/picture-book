@@ -80,7 +80,7 @@ test('手工配置和页面增删共用 auth.json，Key 不进接口、数据库
   assert(!JSON.stringify(state).includes('fixture'))
   assert.equal((await f.send('/auth.json')).status,404)
   assert.deepEqual(f.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(t=>t.name),
-    ['book_drawing','book_editions','book_folders','book_references','books','draw_jobs','draw_pages','manuscript_trials','manuscripts','pages','pending_exports'])
+    ['book_drawing','book_editions','book_folders','book_formats','book_references','books','draw_jobs','draw_pages','manuscript_trials','manuscripts','pages','pending_exports'])
   const {id}=await f.api('create',{...story,provider:'main',count:2,draw:true})
   await f.complete(id)
   assert.deepEqual(sent,Array(2).fill(['studio.invalid',config.key]))
@@ -300,7 +300,35 @@ test('生图中可添加第二组，中途不切换服务，重启后两组配�
   await f.api('remove',second)
   assert.equal((await f.api('home')).imageProviders[0].id,first.id)
 })
-test('最多同时请求 20 页，乱序完成后立即补位，每页只绘制一次',async t=>{
+test('39 页自动绘制只需提交一次，任务在两批间保持运行并继续绘制后 19 页',async t=>{
+  const first=Promise.withResolvers(),second=Promise.withResolvers()
+  const calls=[]
+  const f=await fixture(t,async(url,key,body)=>{
+    calls.push(JSON.parse(body).prompt)
+    await (calls.length<=20?first:second).promise
+    return reply(picture)
+  })
+  const {id:provider}=await f.api('configure',config)
+  const {id}=await f.api('create',{...scenes(39),draw:true,provider,count:39,automatic:true,concurrency:20})
+  const start=(await f.api('home')).jobs[0]
+  assert.deepEqual(start.batch,{current:1,total:2,resting:false})
+  first.resolve()
+  await waitUntil(()=>f.db.prepare("SELECT COUNT(*) AS n FROM pages WHERE image IS NOT NULL").get().n===20)
+  const {progress}=await f.api('book/'+id)
+  assert.equal(progress.batch.resting,true)
+  assert.equal(progress.waiting,19)
+  assert.equal(calls.length,20)
+  await delay(3000)
+  await waitUntil(()=>calls.length===39)
+  const active=(await f.api('home')).jobs[0]
+  assert.equal(start.task,active.task)
+  assert.deepEqual(active.batch,{current:2,total:2,resting:false})
+  second.resolve()
+  const done=await f.complete(id)
+  assert.deepEqual(calls,done.pages.map(p=>p.prompt))
+  assert(done.pages.every(p=>p.image))
+})
+test('手动并发最多同时请求 20 页，乱序完成后立即补位，每页只绘制一次',async t=>{
   const hold=Promise.withResolvers(),twentieth=Promise.withResolvers()
   const calls=[]
   const f=await fixture(t,async(url,key,body)=>{

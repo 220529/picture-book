@@ -18,21 +18,39 @@
 .chat-intro .ant-btn{border-radius:24px}
 .chat-turn{align-self:flex-start;max-width:min(94%,46em);min-width:min(12em,100%)}
 .chat-turn strong{color:var(--primary);font-size:14px}
-.chat-turn p{white-space:pre-wrap;line-height:1.9;margin-top:6px;font-size:16px}
+.chat-turn p{white-space:pre-wrap;line-height:1.65;margin-top:6px;font-size:16px}
+.chat-search-setting{align-items:center;flex-wrap:wrap}
 .chat-turn.user{align-self:flex-end;max-width:85%;background:var(--tint);padding:12px 18px;border-radius:18px 18px 3px 18px}
-.manuscript-reply{background:#fffaf0;border:1px solid #f1e3c4;border-radius:18px;padding:18px clamp(16px,3vw,32px) 24px}
-.manuscript-reply h2{margin:18px 0 12px;font-family:"Songti SC",serif}
-.manuscript-reply p{font-family:"Songti SC",serif;font-size:18px}
-.manuscript-reply .ant-btn{margin-top:20px}
+.manuscript-reply{background:#fffaf0;border:1px solid #f1e3c4;border-radius:16px;padding:0 clamp(16px,3vw,28px) 18px;width:min(100%,56em);max-width:100%}
+.manuscript-reply h2{margin:4px 0 10px;font-family:"Songti SC",serif}
+.story-meta{position:sticky;top:-24px;background:#fffaf0;padding:12px 0 8px;z-index:1}
+.story-meta .ant-btn{color:var(--primary)}
+.story-length{font-size:14px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.story-body,.manuscript-reply .story-body{white-space:pre-wrap;font:17px/1.65 "Songti SC","STSong",serif}
+.story-gap{display:block;height:.46em;line-height:0}
+.manuscript-reply>.ant-space{margin-top:12px}
+.compression-options{margin:16px 0 8px}
+.compression-options .ant-btn-link{padding-inline:4px}
+.story-reader.ant-modal{top:0;margin:0;padding:0;max-width:none}
+.story-reader.ant-modal .ant-modal-container{height:100dvh;display:flex;flex-direction:column;border-radius:0;padding:0}
+.story-reader .ant-modal-header{margin:0;padding:16px 62px 16px 24px;border-bottom:1px solid var(--border)}
+.story-reader .ant-modal-title .row{max-width:1080px;margin:auto}
+.story-reader .ant-modal-body{flex:1;min-height:0;max-height:none;overflow:hidden;padding:0;background:#fffaf0}
+.story-sheet{height:100%;overflow:auto;overscroll-behavior:contain;padding:clamp(20px,4vw,48px) 6vw}
+.story-sheet>div{max-width:38em;margin:auto}
+.story-sheet .story-body{font-size:inherit;line-height:1.75}
+.story-reader.ant-modal .ant-modal-footer{margin:0;padding:12px;border-top:1px solid var(--border);text-align:center}
 .conversation .ant-alert{margin:12px 20px 18px}
 .composer{margin:10px 22px 22px;border:1px solid var(--line);border-radius:18px;padding:10px 14px 12px;box-shadow:0 4px 15px #2e564409}
 .composer:focus-within{border-color:var(--hover);box-shadow:0 0 0 3px var(--tint)}
 .composer textarea.ant-input{font-size:16px;padding:3px 2px}
 .composer .row{margin-top:6px}
 .history-list{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.history-date,.history-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+.history-date{margin-bottom:6px}
 .history-entry.ant-btn{height:auto;display:flex;gap:12px;align-items:center;justify-content:space-between;text-align:left;cursor:pointer;background:none;border:0;border-radius:12px;padding:14px 12px;color:var(--ink);font:inherit}
 .history-entry:hover,.history-entry[aria-current="true"]{background:var(--tint)}
-.history-entry span:last-child{color:var(--muted);font-size:13px}
+.history-entry span:last-child{color:var(--muted);font-size:13px;flex-shrink:0}
 .history-entry strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media(max-width:570px){
   .chat-toolbar,.composer{padding:10px 12px}
@@ -41,6 +59,9 @@
   .chat-session .hint{display:none}
   .chat-feed{height:clamp(280px,45dvh,560px);padding:16px 14px}
   .chat-turn{max-width:100%}
+  .story-meta{top:-16px;gap:4px}
+  .story-reader .ant-modal-header{padding:12px 48px 12px 16px}
+  .story-reader .ant-modal-footer .ant-btn{padding-inline:9px}
   .composer{margin:6px 10px 10px}
   .chat-intro h2{font-size:19px}
   .chat-intro img{width:54px}

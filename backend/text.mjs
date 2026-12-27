@@ -8,7 +8,55 @@ export function createTextClient(connect = upstream) {
     catalog: async group => catalog(await query(group,'/models',undefined,connect),'text',group.key),
     check: group => checkStory(group, group.model, group.protocol, connect),
     complete: (group, input, maxTokens, timeout=90000) => textCompletion(group, {...group, input, maxTokens, timeout}, connect),
+    search: async (group,input,maxTokens,timeout=90000) => {
+      let result
+      let text
+      try{
+        text=await textCompletion(group,{...group,input,maxTokens,timeout,webSearch:true,
+          onResult:value=>{result=value}},connect)
+      }catch(error){
+        if(error instanceof Notice&&/^\/responses 返回 HTTP (?:400|404|422)\./.test(error.message))
+          throw new Notice('文本服务或中转暂不支持 Responses 联网搜索工具。请检查 3ms 中转是否已开放 web_search。')
+        throw error
+      }
+      return {text,sources:result.sources,searched:result.searched}
+    },
   }
+}
+
+function webSources(result){
+  const items=Array.isArray(result?.output)?result.output:[]
+  const searched=items.some(item=>item?.type==='web_search_call'&&item?.status==='completed')
+  const sources=items.filter(item=>item?.type==='web_search_call')
+    .flatMap(item=>Array.isArray(item?.action?.sources)?item.action.sources:[])
+    .flatMap(source=>{
+      try{
+        const url=new URL(source?.url)
+        if(url.protocol!=='https:')return []
+        return [{url:url.href,title:typeof source.title==='string'?source.title.slice(0,200):url.hostname}]
+      }catch{return []}
+    })
+  return {searched,sources:[...new Map(sources.map(source=>[source.url,source])).values()].slice(0,8)}
+}
+
+function responseText(result){
+  const items=Array.isArray(result?.output)?result.output:[]
+  // 工具调用前的消息可能只是进度说明。优先取明确的最终答复，兼容未标 phase 的中转。
+  const final=items.filter(item=>item?.phase==='final_answer')
+  const answers=final.length?final:items.slice(items.findLastIndex(item=>item?.type==='web_search_call')+1)
+  const parts=answers.filter(item=>(!item?.type||item.type==='message')&&item?.phase!=='commentary')
+    .flatMap(item=>item?.content??[])
+    .filter(item=>item?.type==='output_text'&&typeof item.text==='string')
+  if(!parts.length)return items.some(item=>item?.type==='message')?undefined:result?.output_text
+  return parts.map(part=>{
+    const spans=(part.annotations??[]).filter(a=>a?.type==='url_citation'&&
+      Number.isSafeInteger(a.start_index)&&Number.isSafeInteger(a.end_index)&&
+      a.start_index>=0&&a.end_index>a.start_index&&a.end_index<=part.text.length)
+    let text=part.text
+    for(const {start_index,end_index} of spans.sort((a,b)=>b.start_index-a.start_index))
+      text=text.slice(0,start_index)+text.slice(end_index)
+    return text
+  }).join('')
 }
 
 // 模型清单只用于发现候选项，只有实际请求成功才能确认对应能力。
@@ -75,12 +123,18 @@ function checkCompletion(result,maxTokens){
   throw new Notice('文本服务标记回复未完成，未提供可识别的停止原因。'+detail+'请先核对服务记录和用量。')
 }
 
-export async function textCompletion(group,{model,protocol='responses',input,maxTokens=2400,timeout=90000,onResult},connect=upstream){
+export async function textCompletion(group,{model,protocol='responses',input,maxTokens=2400,timeout=90000,onResult,webSearch=false},connect=upstream){
   serviceModel(model)
   if(!['responses','chat','deepseek'].includes(protocol))throw new Notice('请选择有效的文本接口。')
   const responses=protocol==='responses'
+  if(webSearch&&!responses)throw new Notice('联网查找原文需要使用 Responses 接口，请在文本服务设置中切换接口协议。')
   const body=responses?{model,input,store:false,max_output_tokens:maxTokens}:
     {model,messages:[{role:'user',content:input}],[protocol==='deepseek'?'max_tokens':'max_completion_tokens']:maxTokens,stream:false}
+  if(webSearch){
+    body.tools=[{type:'web_search'}]
+    body.tool_choice='auto'
+    body.include=['web_search_call.action.sources']
+  }
   const effort=group.reasoningEffort
   if(effort){
     if(responses)body.reasoning={effort}
@@ -91,12 +145,13 @@ export async function textCompletion(group,{model,protocol='responses',input,max
   }
   if(group.serviceTier&&protocol!=='deepseek')body.service_tier=group.serviceTier
   const result=await query(group,responses?'/responses':'/chat/completions',body,connect,timeout)
+  const search=webSearch?webSources(result):undefined
   onResult?.({tier:['fast','priority','default','flex','auto'].includes(result?.service_tier)?result.service_tier:'未返回',
     effort:/^[a-z][a-z0-9_-]{0,23}$/.test(result?.reasoning?.effort??'')&&result.reasoning.effort!==group.key?result.reasoning.effort:'未返回',
-    model:validID(result?.model)&&result.model!==group.key?result.model:'未返回'})
+    model:validID(result?.model)&&result.model!==group.key?result.model:'未返回',
+    ...(search&&{searched:search.searched,sources:search.sources})})
   checkCompletion(result,maxTokens)
-  const output=responses?result?.output_text??result?.output?.flatMap(item=>item.content??[])
-    .filter(item=>item.type==='output_text').map(item=>item.text).join(''):result?.choices?.[0]?.message?.content
+  const output=responses?responseText(result):result?.choices?.[0]?.message?.content
   if(typeof output!=='string'||!output.trim())throw new Notice('没有收到可用文本，请核对接口格式。')
   return output.trim()
 }

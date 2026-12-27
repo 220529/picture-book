@@ -1,12 +1,13 @@
-import {useEffect,useRef,useState} from 'react'
+import {useState} from 'react'
 import {Alert,Button,Checkbox,Input,Modal,Select,Space} from 'antd'
 import {PictureOutlined} from '@ant-design/icons'
 import {api,reason,type Drawing,type Home,type Manuscript,type Trial} from '../api'
 import {Field,layouts} from '../shared/Controls'
 import {drawIssue} from '../shared/options'
-import {textSpots,type TextSpot} from '../../../shared/floatText'
+import '../../../shared/readerOverlay.css'
 import {Picture} from '../shared/Picture'
-import {purposeFor,pixels} from '../shared/artPreferences'
+import {formatFromSize,ratioLabel} from '../../../shared/bookFormat'
+import {pixels} from '../shared/artPreferences'
 import {UsageInfo} from '../shared/UsageInfo'
 import {TrialStatus} from '../shared/TrialStatus'
 
@@ -31,38 +32,22 @@ export async function shrinkTrial(src:string){
 
 // 本页试画直接叠加已确认的原文，不合并进原图或角色参考图。
 export function PageTrialImage({src,text}:{src:string;text?:string}){
-  const image=useRef<HTMLImageElement>(null)
-  const [spots,update]=useState<TextSpot[]>()
-  const [index,move]=useState(0)
   const [hidden,hide]=useState(false)
-  useEffect(()=>{
-    const img=image.current
-    if(!img||!text)return
-    function measure(){
-      if(!img?.naturalWidth||!text)return
-      update(textSpots(img,img.clientWidth,img.clientHeight,text,Math.max(17,Math.round(img.clientWidth*.045))))
-    }
-    img.addEventListener('load',measure)
-    const observer=new ResizeObserver(measure)
-    observer.observe(img)
-    measure()
-    return ()=>{observer.disconnect();img.removeEventListener('load',measure)}
-  },[src,text])
-  const spot=spots?.length?spots[index%spots.length]:undefined
+  const [bottom,move]=useState(false)
   return <>
     {text&&<div className="row">
-      <span className="hint">{hidden?'无字原图':spots&&!spot?'留白不足，文字移到图下':'全图浮字预览'}</span>
+      <span className="hint">{hidden?'无字原图':'全图浮字预览'}</span>
       <Space size="small">
-        {!hidden&&spots&&spots.length>1&&<Button size="small" onClick={()=>move(index+1)}>换个位置</Button>}
+        {!hidden&&<Button size="small" onClick={()=>move(!bottom)}>{bottom?'预览上方':'预览下方'}</Button>}
         <Button size="small" onClick={()=>hide(!hidden)}>{hidden?'预览排版':'看原图'}</Button>
       </Space>
     </div>}
     <div style={{position:'relative',width:'fit-content',maxWidth:'100%',margin:'10px auto'}}>
-      <img ref={image} style={{maxWidth:'100%',maxHeight:'60dvh',display:'block'}} src={src} alt="本页试画"/>
-      {!hidden&&spot&&<span style={{position:'absolute',left:spot.x,top:spot.y,color:spot.ink,
-        font:spot.font,lineHeight:spot.leading+'px',whiteSpace:'pre'}}>{spot.lines.join('\n')}</span>}
+      <img style={{maxWidth:'100%',maxHeight:'60dvh',display:'block'}} src={src} alt="本页试画"/>
+      {text&&!hidden&&<div className="reader-art" style={{position:'absolute',inset:0}}>
+        <span className="reader-float" data-edge={bottom?'bottom':'top'}>{text.trim().replace(/\n+/g,'\n')}</span>
+      </div>}
     </div>
-    {!hidden&&spots&&!spot&&<p>{text}</p>}
   </>
 }
 
@@ -79,7 +64,8 @@ export function SceneTrial({data,text,drawing,reference,saving,close,useReferenc
   const [error,fail]=useState('')
   const [result,setResult]=useState<Trial>()
   const group=data.imageProviders.find(g=>g.id===drawing.provider)
-  const ratio=purposeFor(drawing.size)?.ratio
+  const frame=formatFromSize(drawing.size)
+  const ratio=frame&&ratioLabel(frame)
   const issue=drawIssue(group,drawing,data.drawLimits.max)
   const locked=busy||saving
   const image=withRef?reference:undefined
@@ -90,7 +76,7 @@ export function SceneTrial({data,text,drawing,reference,saving,close,useReferenc
     try{
       const {style,cast,audience,layout,freedom,prefix}=text
       const {model,size,quality}=drawing
-      setResult(await api<Trial>('test',{id:group.id,model,size,quality,style,cast,audience,layout,freedom,prefix,
+      setResult(await api<Trial>('test',{id:group.id,model,size,format:drawing.format,quality,style,cast,audience,layout,freedom,prefix,
         reference:image,prompt:prompt.trim()}))
     }catch(e){fail(reason(e))}finally{setBusy(false)}
   }

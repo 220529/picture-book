@@ -12,7 +12,7 @@ export class StoryZip {
   private date=new Date()
 
   async add(path:string,blob:Blob){
-    if(!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\.[a-z]+$/.test(path))throw Error('打包文件名无效。')
+    if(!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)?\.(?:[a-z]+|mp4)$/.test(path))throw Error('打包文件名无效。')
     const name=encode.encode(path)
     let crc=-1
     for(const b of new Uint8Array(await blob.arrayBuffer()))crc=(crc>>>8)^table[(crc^b)&255]

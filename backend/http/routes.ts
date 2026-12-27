@@ -9,7 +9,10 @@ import type { ModelService } from '../models/service.ts'
 import {PageTrials,trialImage} from '../books/trials.mjs'
 import type { Manuscripts } from '../books/manuscripts.mjs'
 
+import type {preferences} from '../preferences.ts'
+
 type Services = {
+  preferences: ReturnType<typeof preferences>
   manuscripts: Manuscripts
   library: Library
   books: BookService
@@ -19,7 +22,7 @@ type Services = {
   chats: ChatHistory
 }
 
-export function routes({ library, books, providers, models, queue, chats, manuscripts }: Services) {
+export function routes({ preferences, library, books, providers, models, queue, chats, manuscripts }: Services) {
   const trials=new PageTrials(library,manuscripts,providers,models)
   return {
     home: () => ({ manuscripts: manuscripts.list(), shelf: library.shelf(), ...providers.state(), drawLimits, styles, audiences, ageHints, defaultAudience, samples, ...queue.status() }),
@@ -28,6 +31,7 @@ export function routes({ library, books, providers, models, queue, chats, manusc
     directory: (id: string) => library.directory(id),
     reader: (id: string) => renderBook(library.book(id),library.editions(id),library.storyId(id)),
     post: {
+      '/api/preferences': preferences,
       '/api/manuscripts/start': manuscripts.start.bind(manuscripts),
       '/api/manuscripts/open': manuscripts.open.bind(manuscripts),
       '/api/manuscripts/edit': manuscripts.edit.bind(manuscripts),
@@ -59,6 +63,9 @@ export function routes({ library, books, providers, models, queue, chats, manusc
       '/api/chat': models.chat.bind(models),
       '/api/chats': chats.list.bind(chats),
       '/api/chats/remove': chats.remove.bind(chats),
+      '/api/chats/clear-preview': chats.previewClear.bind(chats),
+      '/api/chats/clear': chats.clear.bind(chats),
+      '/api/condense': models.condense.bind(models),
       '/api/write': models.write.bind(models),
       '/api/models': models.imageModels.bind(models),
       '/api/test': models.trial.bind(models),

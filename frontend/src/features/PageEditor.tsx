@@ -1,3 +1,4 @@
+import type {BookFormat} from '../../../shared/bookFormat'
 import {useState} from 'react'
 import {Alert,Button,Input,Modal} from 'antd'
 import {api,reason,type Home,type Page} from '../api'
@@ -5,8 +6,8 @@ import {UsageInfo} from '../shared/UsageInfo'
 import {Field,TextControls,layouts} from '../shared/Controls'
 import {textChoice,rememberText,type TextChoice} from '../shared/catalog'
 
-type Props={data:Home;page:Page;cast:string;pages:Page[];style:string;size?:string;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
-export function PageEditor({data,page,cast,pages,style,size,prefix,audience,layout,choice,close,save}:Props){
+type Props={data:Home;page:Page;cast:string;pages:Page[];style:string;size?:string;format?:BookFormat;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
+export function PageEditor({data,page,cast,pages,style,size,format,prefix,audience,layout,choice,close,save}:Props){
   const [current,set]=useState(page)
   const [target,select]=useState(()=>choice??textChoice(data,'plan'))
   const [instruction,change]=useState('')
@@ -26,7 +27,7 @@ export function PageEditor({data,page,cast,pages,style,size,prefix,audience,layo
     try{
       if(rewrite){
         rememberText('plan',target)
-        const {prompt}=await api<{prompt:string}>('rewrite',{...target,text:current.text,prompt:current.prompt,cast,instruction,style,size,prefix,audience,layout,previous,next})
+        const {prompt}=await api<{prompt:string}>('rewrite',{...target,text:current.text,prompt:current.prompt,cast,instruction,style,size,format,prefix,audience,layout,previous,next})
         set({...current,prompt})
       }else{
         await save(current)

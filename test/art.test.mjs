@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fixture,config,picture,reply,pixel} from './fixture.mjs'
-import {artPreferences,rememberArt,pinnedArt,setPin,newSize,rememberSize} from '../frontend/src/shared/artPreferences.ts'
+import {artPreferences,rememberArt,pinnedArt,setPin,newFormat,rememberSize} from '../frontend/src/shared/artPreferences.ts'
 import {prepareBook,rewritePage,rewriteBook,suggestPlan} from '../backend/planning.mjs'
 import {testPrompt,styles} from '../backend/story.mjs'
 
@@ -13,11 +13,13 @@ test('画风与版式可分别固定，导入新故事沿用偏好，恢复已�
   globalThis.localStorage=memory(local)
   globalThis.sessionStorage=memory(tab)
   t.after(()=>{delete globalThis.localStorage;delete globalThis.sessionStorage})
-  rememberSize('1024x1024')
-  setPin('purpose','1152x2048')
-  assert.equal(newSize(),'1152x2048')
+  const print={kind:'print',width:180,height:180,bleed:3}
+  rememberSize('1024x1024',print)
+  setPin('purpose',{kind:'video',width:1080,height:1920})
+  assert.equal(newFormat().size,'1152x2048')
   setPin('purpose',undefined)
-  assert.equal(newSize(),'1024x1024')
+  assert.equal(newFormat().size,'1024x1024')
+  assert.deepEqual(newFormat().format,print)
   setPin('style',0)
   setPin('layout','float')
   rememberArt({style:3,layout:'bubble'})
@@ -216,4 +218,44 @@ test('全部采用时零新请求，允许取消再采用，采用状态受修�
   assert.equal((await f.api('book/'+id)).task.state,'completed')
   assert.equal((await f.api('home')).shelf[0].ready,1)
   assert.deepEqual(calls,['插画 1'])
+})
+
+test('同名书稿用途和画幅独立，重启后保留，成书后不随绘图设置改变',async t=>{
+  const calls=[]
+  const f=await fixture(t,async(url,key,raw)=>{
+    calls.push(JSON.parse(raw))
+    return reply({output_text:JSON.stringify({pages:[{end:1,prompt:'小鹅出门。'}]})})
+  })
+  const {id:provider}=await f.api('configure',config)
+  const {id:textProvider}=await f.api('configure',{...config,kind:'text',model:'writer'})
+  const text={title:'小鹅',story:'小鹅从家里出来了。'}
+  const choice={provider,model:config.model,size:'1024x1024'}
+  const target={textProvider,textModel:'writer'}
+  const paper={kind:'print',width:190,height:180,bleed:2.5}
+  const custom={kind:'custom',width:1600,height:1600}
+  await assert.rejects(f.api('manuscripts/start',{id:randomUUID(),text,target,choice:{...choice,format:{...paper,bleed:-1}}}),/尺寸/)
+  for(const format of [paper,custom]){
+    const id=randomUUID()
+    await f.api('manuscripts/start',{id,text,target,choice:{...choice,format:{...format,private:'not-saved'}}})
+    for(let i=0;i<100;i++){
+      if((await f.api('manuscripts/open',{id})).plan)break
+      await delay(10)
+    }
+  }
+  await f.restart()
+  const tasks=(await f.api('home')).manuscripts
+  assert.deepEqual(tasks.map(t=>t.format),[custom,paper])
+  assert.deepEqual(tasks.map(t=>t.size),[choice.size,choice.size])
+  for(const task of tasks){
+    const saved=await f.api('manuscripts/open',{id:task.id})
+    assert.deepEqual(saved.choice.format,task.format)
+    const input={...text,...saved.choice,outline:saved.plan.book.outline}
+    await assert.rejects(f.api('create',{...input,format:{kind:'print'}}),/尺寸/)
+    const {id}=await f.api('create',input)
+    await f.api('drawing',{id,provider,size:'1152x2048'})
+    assert.deepEqual((await f.api('book/'+id)).book.format,task.format)
+  }
+  await f.restart()
+  assert.deepEqual((await f.api('home')).shelf.map(b=>b.format),[paper,custom])
+  assert.equal(calls.length,2)
 })

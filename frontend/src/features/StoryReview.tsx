@@ -1,22 +1,47 @@
 import {useState} from 'react'
-import {Alert,Button,Input,Space} from 'antd'
-import type {Preview} from '../api'
-import {addPassages} from '../../../shared/storyReview'
+import {Alert,Button,Input,Popover,Space} from 'antd'
+import {InfoCircleOutlined} from '@ant-design/icons'
+import type {Preview,Service} from '../api'
+import {addPassages,isStoryIssue,type StoryNote} from '../../../shared/storyReview'
+import {wordCount} from '../shared/storyText'
 
 type Props={book:Preview;busy:boolean;apply:(story:string)=>void;keep:()=>void}
 
+function locationLabel({kind,num}:StoryNote){
+  return kind==='衔接'?'第 '+(num-1)+' → '+num+' 页':kind
+}
+
+export function PlanInfo({book,from='',providers}:{book:Preview;from?:string;providers:Service[]}){
+  const lengths=book.pages.map(p=>wordCount(p.text))
+  const total=lengths.reduce((sum,n)=>sum+n,0)
+  const average=Math.round(total/lengths.length)
+  const min=Math.min(...lengths),max=Math.max(...lengths)
+  const [group,...model]=from.split(' · ')
+  const service=providers.find(s=>s.id===group)?.name
+  const unverified=book.storyNotes?.filter(note=>!isStoryIssue(note)).map(locationLabel)??[]
+  return <Popover title="分镜详情" content={<div className="prompt-info">
+    <p>全文 {total} 字，不计标点、空格和换行。{min!==max&&<>每页 {min}–{max} 字。</>}</p>
+    <p>AI 按情节和画面变化分页，各年龄段的字数范围仅供参考。</p>
+    {unverified.length>0&&<p className="hint">AI 引文未能核对（{unverified.join('、')}）。可逐页试读，不影响生成。</p>}
+    {from&&<p className="hint">{[service??group,...model].join(' · ')}</p>}
+  </div>}>
+    <Button type="text" size="small" icon={<InfoCircleOutlined/>} aria-label="查看分镜详情">平均每页约 {average} 字</Button>
+  </Popover>
+}
+
 export function StoryReview({book,busy,apply,keep}:Props){
-  const {pages,storyNotes=[]}=book
+  const {pages}=book
+  const storyNotes=book.storyNotes?.filter(isStoryIssue)??[]
   const [edits,setEdits]=useState<Record<number,string>>({})
   const selected=storyNotes.map((note,i)=>({...note,addition:edits[i]})).filter(e=>e.addition?.trim())
   const story=addPassages(pages,selected)
   const count=storyNotes.length
-  return <Alert showIcon type="warning" title={count?'故事有 '+count+' 处值得再读一遍':'这份分镜还没有检查故事'}
+  return <Alert showIcon type="warning" title={count?'请核对 '+count+' 处情节':'这份分镜还没有检查故事'}
     description={<>
-      <p>原文未改动。请连读相关页面，确认人物怎么出场、事情最后怎么样了。需要修改时，只填想补的句子，再重新分镜。</p>
       <div className="story-checks">
-        {storyNotes.map(({num,kind,reason,addition},i)=>{
-          const label=kind==='衔接'?'第 '+(num-1)+' → '+num+' 页':kind
+        {storyNotes.map((note,i)=>{
+          const {num,kind,reason,addition}=note
+          const label=locationLabel(note)
           const edit=(value:string)=>setEdits({...edits,[i]:value})
           const context=kind==='衔接'?pages.slice(num-2,num):kind==='开头'?pages.slice(0,2):
             pages.filter(p=>p.num===1||p.num>pages.length-3)

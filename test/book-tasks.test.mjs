@@ -124,14 +124,15 @@ test('重画待核对的原图不抵扣其他缺页，某本状态变化时仍�
   assert.equal(calls,5)
 })
 
-test('书架按三种绘本用途归类，默认画幅不猜用途，自选画幅保留实际尺寸',()=>{
-  for(const size of ['1536x1024','1536x864','1024x640'])assert.equal(shelfPurpose(size).name,'家庭共读')
-  assert.equal(shelfPurpose('1024x1024').name,'手机图文')
-  for(const size of ['1152x2048','1024x1536'])assert.equal(shelfPurpose(size).name,'竖屏故事')
-  assert.match(shelfPurpose('1024x1536').title,/1024 × 1536/)
+test('用途独立于生图尺寸，未指定用途只显示画幅',()=>{
+  assert.equal(shelfPurpose('1152x2048').label,'竖版 9∶16')
+  assert.equal(shelfPurpose('1536x1024').label,'横版 3∶2')
+  assert.equal(shelfPurpose('1024x1024').label,'方形 1∶1')
   for(const size of [undefined,'auto'])assert.equal(shelfPurpose(size).name,'默认画幅')
+  assert.equal(shelfPurpose('1024x1024',{kind:'print',width:210,height:210,bleed:3}).label,'纸质印刷 · 210 × 210 mm')
+  assert.equal(shelfPurpose('1024x1024',{kind:'custom',width:1200,height:1200}).label,'自定义 · 1200 × 1200 px')
+  assert.equal(shelfPurpose('1024x1536',{kind:'video',width:1080,height:1920}).label,'竖屏短视频 · 9∶16')
 })
-
 
 test('站内提醒只在任务完成或需要核对时出现，重复轮询、初次加载和移除不提醒',()=>{
   const before={shelf:[],jobs:[{id:'a'},{id:'b'},{id:'gone'}],manuscripts:[{id:'c',state:'running'},{id:'d',state:'queued'}]}

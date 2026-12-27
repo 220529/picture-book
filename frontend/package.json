@@ -7,8 +7,10 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
-    "antd": "6.4.4",
     "@ant-design/icons": "6.2.5",
+    "antd": "6.4.4",
+    "mediabunny": "1.66.8",
+    "pinyin-pro": "3.29.5",
     "react": "19.2.3",
     "react-dom": "19.2.3"
   },

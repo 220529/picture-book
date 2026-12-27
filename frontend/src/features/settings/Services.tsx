@@ -1,6 +1,6 @@
 import {useContext,useState} from 'react'
 import {Alert,App,Tabs,Select,Button,Card,Collapse,ConfigProvider,Radio,Empty,Input,InputNumber,Modal,Switch,Popconfirm,Space,Tag} from 'antd'
-import {CheckCircleFilled,DeleteOutlined,EditOutlined,ExperimentOutlined,PlusOutlined} from '@ant-design/icons'
+import {CheckCircleFilled,DeleteOutlined,EditOutlined,ExperimentOutlined,FileTextOutlined,PictureOutlined,PlusOutlined} from '@ant-design/icons'
 import {api,reason,type Service,type Home,type TextTrial} from '../../api'
 import {ThemeColor,colors} from '../../app/theme'
 import {Effort,Field,ModelName,ModelSelect} from '../../shared/Controls'
@@ -136,7 +136,6 @@ function TextPreview({result}:{result:TextTrial}){
 function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:()=>void}){
   const {message}=App.useApp()
   const [open,setOpen]=useState(false)
-  const [mounted,setMounted]=useState(false)
   const [testing,setTesting]=useState(false)
   const [pending,setPending]=useState(false)
   const used=data.jobs.filter(j=>j.providerId===p.id).length
@@ -151,8 +150,8 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
       if(!result.examples?.length)throw Error('服务未返回示例正文，请重启本机绘本服务并刷新页面。')
       setChecked(result)
       setOpen(true)
-      message.success('测试通过，分镜示例已显示在下方。')
-    }catch(e){setChecked(undefined);message.error(reason(e))}finally{setChecking(false)}
+      message.success('文本测试通过')
+    }catch(e){message.error(reason(e))}finally{setChecking(false)}
   }
   async function change(path:'default'|'remove'){
     setPending(true)
@@ -163,28 +162,38 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
     }catch(e){message.error(reason(e))}finally{setPending(false)}
   }
   const text=p.kind==='text'
-  return <Card className="service" title={p.name} hoverable
-    extra={p.current?<Tag icon={<CheckCircleFilled/>} color="processing">默认</Tag>:
-      <Button type="link" disabled={disabled||pending} onClick={()=>change('default')}>设为默认</Button>}
-    actions={[
-      <Button type="link" key="test" icon={<ExperimentOutlined/>} loading={checking} disabled={disabled||testing}
-        onClick={text?check:()=>{setMounted(true);setOpen(!open)}}>{text?checked?'重新测试':'测试文本':open?'收起测试':'测试生图'}</Button>,
-      <Button key="edit" type="text" disabled={testing} icon={<EditOutlined/>} onClick={edit}>编辑</Button>,
-      <Popconfirm key="delete" title={'删除「'+p.name+'」？'} description="仅删除本组，其他分组和绘本均保留。" onConfirm={()=>change('remove')} okText="删除" okButtonProps={{danger:true}}>
-        <Button type="text" danger disabled={testing||pending} icon={<DeleteOutlined/>}>删除</Button>
-      </Popconfirm>
-    ]}>
-    <p className="address">{p.base}</p>
-    <Space wrap><Tag>{p.model}</Tag>
+  return <Card className="book-card service" hoverable cover={
+    <button type="button" className="service-cover" aria-label={'编辑服务分组 '+p.name} disabled={testing||pending} onClick={edit}>
+      {text?<FileTextOutlined/>:<PictureOutlined/>}
+      <b title={p.model}>{p.model||'未选择模型'}</b>
+    </button>}>
+    <div className="row"><h3>{p.name}</h3>
+      {p.current?<Tag icon={<CheckCircleFilled/>} color="processing">默认</Tag>:
+        <Button type="link" size="small" disabled={disabled||pending} onClick={()=>change('default')}>设为默认</Button>}
+    </div>
+    <div className="book-tags">
       {text?<><Tag>{p.protocol==='chat'?'Chat Completions':p.protocol==='deepseek'?'DeepSeek':'Responses'}</Tag>
         {p.reasoningEffort&&<Tag>{p.reasoningEffort}</Tag>}{p.serviceTier&&<Tag>{p.serviceTier}</Tag>}
         {p.planTokens&&<Tag>分镜上限 {p.planTokens} Token</Tag>}</>:
         <><Tag>{p.protocol==='gemini'?'Gemini':'Images'}</Tag><Tag>最多并发 {p.limit} 张</Tag>{!!used&&<Tag color="processing">{used} 本绘制中</Tag>}</>}
-      {p.needsKey&&<Tag color="warning">待填 Key</Tag>}</Space>
+      {p.needsKey&&<Tag color="warning">待填 Key</Tag>}
+    </div>
+    <p className="hint">{p.base}</p>
     {p.issue&&<Alert type="warning" title={p.issue}/>}
-    {text&&checked&&<Button type="link" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?'收起示例':'查看示例'}</Button>}
-    {text&&checked&&open&&<TextPreview result={checked}/>}
-    <div hidden={!open}>{mounted&&<TrialPanel data={data} source={()=>({id:p.id,name:p.name})} initial={p.model} onBusy={setTesting}/>}</div>
+    <div className="row foot">
+      <Button type="link" icon={<ExperimentOutlined/>} loading={checking||testing} disabled={disabled||pending}
+        onClick={text&&!checked?check:()=>setOpen(true)}>{text?checked?'查看示例':'测试文本':'测试生图'}</Button>
+      <Space size={4}>
+        <Button type="text" disabled={testing||pending} icon={<EditOutlined/>} onClick={edit}>编辑</Button>
+        <Popconfirm title={'删除「'+p.name+'」？'} description="仅删除本组，其他分组和绘本均保留。" onConfirm={()=>change('remove')} okText="删除" okButtonProps={{danger:true}}>
+          <Button type="text" danger disabled={testing||pending} icon={<DeleteOutlined/>}>删除</Button>
+        </Popconfirm>
+      </Space>
+    </div>
+    <Modal open={open} className="service-demo" width={680} title={p.name+(text?' · 文本测试':' · 测试生图')}
+      onCancel={()=>setOpen(false)} footer={text?<Button loading={checking} onClick={check}>重新测试</Button>:null}>
+      {text?checked&&<TextPreview result={checked}/>:<TrialPanel data={data} source={()=>({id:p.id,name:p.name})} initial={p.model} onBusy={setTesting}/>}
+    </Modal>
   </Card>
 }
 
@@ -195,7 +204,7 @@ export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
   const label=kind==='text'?'文本':'图片'
   function list(providers:Service[]){
     if(!providers.length)return <Card><Empty description={'还没有'+label+'服务，点击上方按钮添加。'}/></Card>
-    return <div className="services">{providers.map(p=><ServiceCard key={[p.kind,p.id,p.base,p.model,p.protocol,p.reasoningEffort,p.serviceTier].join('|')} data={data} service={p} edit={()=>setEditor(p)} refresh={refresh}/>)}</div>
+    return <div className="grid services">{providers.map(p=><ServiceCard key={[p.kind,p.id,p.base,p.model,p.protocol,p.reasoningEffort,p.serviceTier].join('|')} data={data} service={p} edit={()=>setEditor(p)} refresh={refresh}/>)}</div>
   }
   return <>
     <div className="row heading"><h1>设置</h1>

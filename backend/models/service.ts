@@ -3,7 +3,8 @@ import { textOptions } from '../auth.mjs'
 import { serviceModel } from './connection.mjs'
 import { imageOptions } from '../provider.mjs'
 import { friendly, Notice, TextLengthLimit } from '../errors.ts'
-import { testPrompt, writingGuide } from '../story.mjs'
+import { readingBudget, wordCount } from '../../shared/readingDensity.ts'
+import { audiences, defaultAudience, testPrompt, writingGuide } from '../story.mjs'
 import { chatPrompt, parseReply } from '../chat/replies.ts'
 import type { ChatHistory } from '../chat/history.mjs'
 import { rewriteBook, rewritePage, rewriteScenes, suggestPlan } from '../planning.mjs'
@@ -15,7 +16,7 @@ import type { Kind, ProviderInput, ProviderRegistry, TextProvider } from './regi
 const bookPromptTimeout=5*60*1000
 type TextInput = {
   textModel?: string; effort?: string; textProvider?: string; message?: string; title?: string; story?: string; style?: number
-  audience?: number; sourceIndex?: number; prefix?: string; conversation?: {day:string;id:string;revision:number}
+  audience?: number; sourceIndex?: number; prefix?: string; search?:boolean; conversation?: {day:string;id:string;revision:number}
 }
 type TrialInput = ProviderInput & { exact?:boolean; size?:string; quality?:string; prompt?: string; style?: number; reference?: string; audience?: number; prefix?: string; cast?: string; layout?: string; freedom?: string }
 
@@ -146,13 +147,34 @@ export class ModelService {
       rewriteScenes(book,this.bookCompletion(group),style))
   }
 
+  condense(input: TextInput & {images:number}) {
+    return this.withText(input, async group => {
+      const {images,story,title,audience=defaultAudience}=input
+      if(typeof story!=='string'||!story.trim()||story.length>6000||typeof title!=='string'||title.length>60||
+        !Number.isInteger(images)||images<1||images>999||!Number.isInteger(audience)||!audiences[audience])
+        throw new Notice('请检查正文、共读年龄和插画数量。')
+      const {high,typical}=readingBudget(audience)
+      const words=wordCount(story)
+      const goal=Math.min(Math.floor(words*.87),images*typical)
+      const instruction='请在保留原故事的基础上，适度精简为适合 '+audiences[audience]+' 共读、能用 '+images+' 幅插画讲清的版本。'+
+        '正文可参考 '+goal+' 字左右，宁可保留关键情节，也不要机械凑字数。每幅通常不超过 '+high+' 字，按动作转折和情绪安排长短，给高潮和反应留出翻页空间。'+
+        '精简重复修饰和旁枝，保留主角、起因、关键行动、典型对白、前因后果与原结局。按情节自然分段，正文不加页码和说明。'
+      const prompt=chatPrompt([],instruction,'',{title,content:story,role:'assistant'})
+      const answer=parseReply(await this.text.complete(group,prompt,4800))
+      if(!answer.title||answer.content.length>6000||wordCount(answer.content)>=words)
+        throw new Notice('这次没有得到更短的完整正文，原稿已保留。')
+      return {story:answer.content}
+    })
+  }
+
   write(input: TextInput) {
     return this.withText(input, async group => {
       const title = input.title?.trim()
       if (!title || title.length>60) throw new Notice('请填写书名。')
-      const prompt = ['请按给定书名写一篇完整的中文绘本故事。已有的经典童话、寓言和民间故事尽量贴近原版。遵循指定版本，未指定时选择一个常见版本讲完整。只有新题目才据此原创。',writingGuide(input.audience),
+      const prompt = ['根据给定书名写适合目标年龄的中文绘本故事。遇到经典故事时，优先联网搜索可靠原文或正式版本，再按共读年龄、故事结构和用户要求智能取舍。保留主线、关键转折和合适的结局。已指定版本时优先遵循。确认是原创题目时再原创。',writingGuide(input.audience),
         '只输出正文，不要书名、页码和解释，不虚构原文出处。',JSON.stringify({title})].join('\n')
-      return {text:await this.text.complete(group,prompt,3200)}
+      if(group.protocol==='responses')return this.text.search(group,prompt,3200)
+      return {text:await this.text.complete(group,prompt,3200),searched:false,sources:[]}
     })
   }
 
@@ -166,12 +188,21 @@ export class ModelService {
       const source=sourceIndex===undefined?undefined:chat.messages[sourceIndex]
       if(sourceIndex!==undefined&&(!Number.isSafeInteger(sourceIndex)||source?.role!=='assistant'||!source.title))
         throw new Notice('请重新选择对话里的故事成稿。')
-      const prompt=chatPrompt(chat.messages,question,writingGuide(input.audience),source)
-      const answer=parseReply(await this.text.complete(group,prompt,4800))
+      const requestedSearch=input.search===true&&!source
+      const search=requestedSearch&&group.protocol==='responses'
+      const prompt=chatPrompt(chat.messages,question,writingGuide(input.audience),source,search)
+      const response:{text:string;sources?:Array<{url:string;title:string}>;searched?:boolean}=
+        search?await this.text.search(group,prompt,4800):
+          {text:await this.text.complete(group,prompt,4800),...(requestedSearch&&{searched:false,sources:[]})}
+      const answer=parseReply(response.text)
+      if(source&&answer.title)answer.sourceIndex=sourceIndex
+      if(response.sources?.length)answer.sources=response.sources
+      if(response.searched!==undefined)answer.searched=response.searched
+      const result={text:answer.content,title:answer.title,searched:answer.searched,sources:answer.sources}
       try {
-        return {text:answer.content,title:answer.title,history:chat.append(source?`改写《${source.title}》\n${question}`:question,answer)}
+        return {...result,history:chat.append(source?`改写《${source.title}》\n${question}`:question,answer)}
       } catch {
-        return {text:answer.content,title:answer.title,unsaved:true}
+        return {...result,unsaved:true}
       }
     })
   }

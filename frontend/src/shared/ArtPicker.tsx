@@ -1,7 +1,9 @@
 import {useState} from 'react'
-import {App,Button,Checkbox,Modal,Segmented} from 'antd'
+import {App,Button,Checkbox,Modal,Segmented,Typography} from 'antd'
 import {AppstoreOutlined,CheckCircleFilled,ExpandOutlined,LeftOutlined,RightOutlined} from '@ant-design/icons'
-import {layouts,pinnedArt,setPin,purposes,purposeFor,pixels} from './artPreferences'
+import {FormatFields} from './FormatFields'
+import {capabilities,profiles,formatError,formats,frameDimensions,frameFor,kinds,names,printEstimate,ratioLabel,sizeLabel,type BookFormat,type Kind} from '../../../shared/bookFormat'
+import {layouts,pinnedArt,setPin,pixels} from './artPreferences'
 import './artPicker.css'
 
 const assets=import.meta.glob<string>('./illustrations/*.webp',{eager:true,query:'?url',import:'default'})
@@ -11,13 +13,13 @@ const files:Record<string,string>={
 }
 const layoutHints:Record<string,string>={
   auto:'按页选择。短对白用气泡，旁白排在图下，长句整段放在图下。',
-  below:'上面看图，下面读完整的故事。适合有旁白的长句。',
-  float:'整页看画，文字直接落在留白处，没有底色。轻点文字可以换位置，空间不足时移到图下。',
+  below:'插画无需留字区，正文固定在图下。适合长句和人物较多的画面。',
+  float:'作画时在上方预留空间。阅读时正文统一靠上，可调整全书或某一页的位置。',
   space:'短句放在画内右侧，插画会预留空间。超过 32 字移到图下。',
   bubble:'一段用中文双引号标出的短对白可放进气泡。超过 14 字或有多段对白时改到图下。'
 }
 
-type Option={key:number|string;name:string;hint:string;picture?:string;layout?:string;purpose?:typeof purposes[number];disabled?:boolean;gemini?:boolean}
+type Option={key:number|string;name:string;hint:string;picture?:string;layout?:string;purpose?:BookFormat;disabled?:boolean;gemini?:boolean}
 function styleOption(style:string,key:number):Option{
   const [name,...notes]=style.split('，')
   return {key,name,hint:notes.join('，'),picture:assets['./illustrations/'+files[name]+'.webp']}
@@ -40,43 +42,62 @@ export function LayoutSelect({styles,style,value,onChange,preferences}:Common & 
     preferences={preferences} apply={key=>onChange(String(key))}/>
 }
 
-export function PurposeSelect({styles,style,value,onChange,gemini}:Common & {
-  style:number;value?:string;gemini?:boolean;onChange:(size:string)=>void
+function PrintHint({format,size}:{format:BookFormat;size?:string}){
+  if(!capabilities(format).print||formatError(format))return null
+  const ppi=printEstimate(format,size)
+  if(ppi&&ppi>=300)return null
+  return <Typography.Text type="warning" style={{fontSize:13}}>
+    {ppi?'预计铺满纸张约 '+ppi+' PPI，低于 300 PPI。':'原图像素由模型决定。'}建议先试画一张，核对印刷清晰度。
+  </Typography.Text>
+}
+export function PurposeSelect({styles,style,layout,value,size,onChange,gemini}:Common & {
+  style:number;value:BookFormat;size?:string;layout?:string;gemini?:boolean;onChange:(format:BookFormat)=>void
 }){
   const [open,toggle]=useState(false)
+  const [options,setOptions]=useState(formats)
   const {name,picture}=styleOption(styles[style]??styles[0],style)
-  const options=purposes.map(p=>({key:p.size,name:p.name,hint:p.hint,purpose:p,
-    gemini,picture:p.view==='tall'?assets['./illustrations/'+files[name]+'-tall.webp']:picture}))
-  const current=purposeFor(value)
+  const image=(f:BookFormat)=>assets['./illustrations/'+files[name]+(f.width*(f.spread?2:1)<f.height?'-tall':layout==='float'?'-float':'')+'.webp']??picture
+  const items=kinds.map(key=>({key,name:names[key],hint:profiles[key].hint,purpose:options[key],layout,
+    gemini,picture:image(options[key])}))
+  function show(){
+    const pin=pinnedArt().purpose
+    setOptions({...formats,...(pin&&{[pin.kind]:pin}),[value.kind]:value})
+    toggle(true)
+  }
   return <div className="field purpose-choice">
     <div className="row"><strong>绘本用途</strong></div>
-    <Button className="purpose-button" aria-label={'绘本用途，当前为'+(current?.name??pixels(value))} onClick={()=>toggle(true)}>
-      <span className="purpose-thumb">
-        <img src={options.find(o=>o.key===value)?.picture??picture} alt="" style={{aspectRatio:value==='auto'?'3 / 2':value?.replace('x',' / ')}}/>
-      </span>
+    <Button className="purpose-button" aria-label={'绘本用途，当前为'+names[value.kind]} onClick={show}>
+      <span className="purpose-thumb"><img src={image(value)} alt="" style={{aspectRatio:value.width*(value.spread?2:1)/value.height}}/></span>
       <span className="purpose-line">
-        <strong>{current?.name??'自选画幅'}{current&&<span>{current.ratio}</span>}</strong>
-        <span>{gemini&&current?'试画与配图 · 尺寸随画质':'试画与配图 · '+pixels(value)}</span>
+        <strong>{names[value.kind]}<span>{value.spread?'两页一图 · 单页':''}{ratioLabel(value)}</span></strong>
+        <span>成品 {sizeLabel(value)} · 插画 {gemini?'随画质':pixels(size)}</span>
       </span>
       <AppstoreOutlined/>
     </Button>
-    {open&&<Gallery title="绘本用途" kind="purpose" options={options} value={value??'auto'}
-      preferences close={()=>toggle(false)} apply={key=>onChange(String(key))}/>}
+    <PrintHint format={value} size={gemini?undefined:size}/>
+    {open&&<Gallery title="绘本用途" kind="purpose" options={items} value={value.kind}
+      changeFormat={f=>setOptions({...options,[f.kind]:f})} preferences close={()=>toggle(false)}
+      apply={key=>onChange(options[key as Kind])}/>}
   </div>
 }
 function PurposeDemo({item,original}:{item:Option;original:boolean}){
-  const purpose=item.purpose!
-  return <span className={'purpose-stage purpose-'+purpose.view+(original?' purpose-raw':'')}>
-    <span className="purpose-frame">
+  const f=item.purpose!
+  const [w,h]=original?frameDimensions(frameFor(f)):[f.width*(f.spread?2:1),f.height]
+  const ratio=formatError(f)?1:w/h
+  const overlay=item.layout==='float'||item.layout==='space'||item.layout==='bubble'
+  return <span className={'purpose-stage purpose-'+profiles[f.kind].template+(original?' purpose-raw':'')+(original||overlay?' purpose-overlay':'')}>
+    <span className={'purpose-frame'+(f.spread&&!original?' purpose-spread':'')} style={{width:'min(80cqw,'+79*ratio+'cqh)',aspectRatio:ratio}}>
       <span className="purpose-art"><img src={item.picture} alt=""/></span>
-      {!original&&<span className="purpose-caption">{purpose.view==='tall'?'蝴蝶飞来啦。':'小兔挥挥手，蝴蝶飞来啦。'}</span>}
+      {!original&&<span className={'purpose-caption caption-'+item.layout}>蝴蝶飞来啦。</span>}
+      {!original&&capabilities(f).video&&<span aria-hidden="true" className="phone-controls"><i/><i/><i/></span>}
     </span>
   </span>
 }
-function Specs({item}:{item:Option}){
+function Specs({item,original}:{item:Option;original:boolean}){
+  const f=item.purpose!
   return <span className="purpose-specs">
-    <span>{item.gemini?'插画尺寸随画质':'插画 '+pixels(item.purpose?.size)}</span>
-    <span>{item.purpose?.output}</span>
+    <span>{profiles[f.kind].scenario}</span>
+    <span>{original?'生图 '+(item.gemini?'随画质':pixels(frameFor(f))+' px'):sizeLabel(f)}</span>
   </span>
 }
 
@@ -97,7 +118,7 @@ function Demo({item}:{item:Option}){
 
 type Props={
   title:string;kind:'style'|'layout'|'purpose';value:Option['key'];options:Option[]
-  preferences?:boolean;apply:(value:Option['key'])=>void
+  changeFormat?:(f:BookFormat)=>void;preferences?:boolean;apply:(value:Option['key'])=>void
 }
 function Picker(props:Props){
   const [open,toggle]=useState(false)
@@ -111,31 +132,34 @@ function Picker(props:Props){
     {open&&<Gallery {...props} close={()=>toggle(false)}/>}
   </div>
 }
-function Gallery({kind,title,options,value,apply,preferences,close}:Props & {close:()=>void}){
+function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}:Props & {close:()=>void}){
   const {message}=App.useApp()
   const [selected,select]=useState(value)
   const [pin,fix]=useState(()=>pinnedArt()[kind])
   const [zoom,setZoom]=useState<number>()
   const large=zoom!==undefined?options[zoom]:undefined
   const chosen=options.find(o=>o.key===selected)??options[0]
-  const pinned=options.find(o=>o.key===pin)
+  const pinned=options.find(o=>o.key===(typeof pin==='object'?pin.kind:pin))
+  const invalid=chosen.purpose&&!!formatError(chosen.purpose)
+  const fixed=chosen.purpose??chosen.key
+  const matches=JSON.stringify(pin)===JSON.stringify(fixed)
   const style=kind==='style'
   const purpose=kind==='purpose'
   const [original,seeOriginal]=useState(false)
   const mode=purpose&&<Segmented aria-label="用途预览" value={original?'raw':'final'}
-    onChange={key=>seeOriginal(key==='raw')} options={[{label:'成品示意',value:'final'},{label:'试画原图',value:'raw'}]}/>
+    onChange={key=>seeOriginal(key==='raw')} options={[{label:'成品示意',value:'final'},{label:'无字插画',value:'raw'}]}/>
   const demo=(item:Option)=>purpose?<PurposeDemo item={item} original={original}/>:<Demo item={item}/>
   const isSelected=chosen.key===selected
   function confirm(){
-    if(preferences&&pin!==pinnedArt()[kind]&&!setPin(kind,pin))message.warning('浏览器无法保存偏好，已应用到本书。')
+    if(preferences&&JSON.stringify(pin)!==JSON.stringify(pinnedArt()[kind])&&!setPin(kind,pin))message.warning('浏览器无法保存偏好，已应用到本书。')
     apply(chosen.key)
     close()
   }
   function step(direction:number){
     setZoom(i=>((i??0)+direction+options.length)%options.length)
   }
-  return <Modal open centered width={style||purpose?940:830} title={large?large.name:'选择'+title}
-    onCancel={()=>large?setZoom(undefined):close()} className="art-modal"
+  return <Modal open centered width={purpose?1060:style?940:830} title={large?large.name:'选择'+title}
+    onCancel={()=>large?setZoom(undefined):close()} className={'art-modal'+(purpose?' format-modal':'')}
     footer={large?<div className="art-footer">
       <Button onClick={()=>setZoom(undefined)}>返回全部</Button>
       <Button type="primary" disabled={large.disabled} onClick={()=>{select(large.key);setZoom(undefined)}}>
@@ -143,41 +167,46 @@ function Gallery({kind,title,options,value,apply,preferences,close}:Props & {clo
       </Button>
     </div>:<div className="art-footer">
       {preferences&&<div className="art-default">
-        <Checkbox disabled={!isSelected} checked={isSelected&&pin===chosen.key} onChange={e=>fix(e.target.checked?chosen.key:undefined)}>设为新书默认</Checkbox>
-        <span>{pinned?'默认用'+pinned.name:'新书沿用上次选择'}</span>
+        <Checkbox disabled={!isSelected||invalid} checked={isSelected&&matches} onChange={e=>fix(e.target.checked?fixed:undefined)}>设为新书默认</Checkbox>
+        <span>{pinned?'默认用'+pinned.name+(typeof pin==='object'?' '+sizeLabel(pin):''):'新书沿用上次选择'}</span>
       </div>}
       <div className="art-buttons">
         <Button onClick={close}>取消</Button>
-        <Button type="primary" onClick={confirm} disabled={chosen.disabled||!isSelected}>{isSelected?'应用'+chosen.name:'请选择用途'}</Button>
+        <Button type="primary" onClick={confirm} disabled={chosen.disabled||!isSelected||invalid}>{isSelected?'应用'+chosen.name:'请选择用途'}</Button>
       </div>
     </div>}>
     {purpose&&<div className="row purpose-header">
-      <span>用途决定试画和配图的比例。排版单独选择，导出可换比例。</span>{mode}
+      <span>按主要用途选一种，导出时仍可换尺寸。</span>{mode}
     </div>}
     {large?<div className={'gallery-large'+(purpose?' large-purpose':'')}>
       <div>{demo(large)}</div>
-      {purpose&&<Specs item={large}/>}
+      {purpose&&<Specs item={large} original={original}/>}
       <div className="art-steps">
         <Button shape="circle" aria-label="上一款" icon={<LeftOutlined/>} onClick={()=>step(-1)}/>
         <span>{large.hint}</span>
         <Button shape="circle" aria-label="下一款" icon={<RightOutlined/>} onClick={()=>step(1)}/>
       </div>
     </div>:<>
-      {!purpose&&<p className="hint">{style?'用同一幅「小兔和蝴蝶」比较画风。这里是本地示意图，实际效果可用所选模型试画。':'原图始终无字。阅读时可以隐藏文字，导出手机图文可选全图浮字或图上文下。'}</p>}
+      {!purpose&&<p className="hint">{style?'用同一幅「小兔和蝴蝶」比较画风。这里是本地示意图，实际效果可用所选模型试画。':'这里决定插画怎样留白和打开绘本时的排版。AI 只画插画，文字由系统叠加，阅读和导出时都可以切换。'}</p>}
       <div className={'gallery-grid gallery-'+kind}>
         {options.map((item,index)=><div key={item.key} className="art-tile">
           <Button className="art-option" aria-pressed={selected===item.key} disabled={!!item.disabled}
             onClick={()=>select(item.key)} aria-label={item.name}>
             {demo(item)}
-            <span className="art-name">{item.name}{item.purpose&&<span className="purpose-ratio">{item.purpose.ratio}</span>}{item.disabled?' · 当前版本':''}
+            <span className="art-name">{item.name}{item.purpose&&<span className="purpose-ratio">{ratioLabel(item.purpose)}</span>}{item.disabled?' · 当前版本':''}
               {item.key===selected?<CheckCircleFilled/>:<span className="art-ring"/>}
             </span>
-            {purpose&&<Specs item={item}/>}
+            {purpose&&<Specs item={item} original={original}/>}
           </Button>
           <Button shape="circle" className="art-zoom" aria-label={'放大查看'+item.name} onClick={()=>setZoom(index)} icon={<ExpandOutlined/>}/>
         </div>)}
       </div>
-      <p className="art-tip" aria-live="polite">{isSelected?<><strong>{chosen.name}</strong>　{chosen.hint}</>:'当前使用自选画幅。选中并应用用途后将更换画幅。'}</p>
+      {chosen.purpose&&changeFormat&&<FormatFields value={chosen.purpose} onChange={f=>{
+        if(matches)fix(f)
+        changeFormat(f)
+      }}/>}
+      {chosen.purpose&&<PrintHint format={chosen.purpose} size={chosen.gemini?undefined:frameFor(chosen.purpose)}/>}
+      <p className="art-tip" aria-live="polite"><strong>{chosen.name}</strong>　{chosen.hint}</p>
     </>}
   </Modal>
 }

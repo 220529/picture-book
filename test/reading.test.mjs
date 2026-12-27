@@ -34,7 +34,7 @@ test('导出的网页脚本可离线翻页，最后一页能从头读',()=>{
   assert.match(html,/<b>“你好！”<\/b>/)
   const classes={toggle(key,on){this[key]=on},contains(key){return !!this[key]}}
   const stages=[0,1].map(i=>({classList:{toggle(key,on){this[key]=on}},querySelector:()=>i===0?image:null}))
-  const buttons=Object.fromEntries(['#shelf','#prev','#next','#zoom','#full','small'].map(key=>[key,{click(){if(!this.disabled)this.onclick()}}]))
+  const buttons=Object.fromEntries(['#placement','#relocate','#shelf','#prev','#next','#zoom','#full','small'].map(key=>[key,{click(){if(!this.disabled)this.onclick()}}]))
   const enlarge={}
   const image={clientWidth:1200,clientHeight:500,naturalWidth:1024,naturalHeight:640,nextElementSibling:{style:{}}}
   const document={body:{classList:classes},images:[image],querySelectorAll:key=>key==='section'?stages:[enlarge],querySelector:key=>buttons[key],fullscreenEnabled:false}
@@ -90,4 +90,50 @@ test('新书预选默认服务，旧书保留各自模型和并发数，地址�
   assert.equal(baseAddress('https://studio.invalid/v1/images/generations/'),baseAddress('https://studio.invalid'))
   assert.equal(baseAddress(''), '')
   assert.equal(baseAddress('https://studio.invalid/?key=test'),'')
+})
+
+test('离线阅读无法读取像素时仍全图浮字，换位或手动切换排版不丢正文',()=>{
+  const text='他指着树林说：“快看！”\n\n小兔赶紧回过头。'
+  const html=renderBook({title:'小兔',layout:'float',pages:[{num:1,text,image:'1.png'}]})
+  const classes=()=>({toggle(key,on){this[key]=on},contains(key){return !!this[key]},remove(key){this[key]=false}})
+  const overlay={dataset:{},removeAttribute(){}}
+  const image={clientWidth:1200,clientHeight:720,naturalWidth:1024,naturalHeight:640,
+    parentElement:{style:{setProperty(key,value){this[key]=value}}},nextElementSibling:{style:{}}}
+  const stage={classList:classes(),querySelector:s=>({'img':image,'.full':{textContent:text},'.reader-float':overlay})[s]}
+  const mode={value:'float'},placement={value:'top'},relocate={}
+  const document={body:{classList:classes()},images:[image],querySelectorAll:s=>s==='section'?[stage]:[],
+    createElement:()=>({getContext:()=>null}),querySelector:s=>s==='#mode'?mode:s==='#placement'?placement:s==='#relocate'?relocate:{}}
+  runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,location:{protocol:'file:',hash:''},scrollTo(){},window:{}})
+  assert.equal(stage.classList.floated,true)
+  assert.equal(overlay.hidden,false)
+  assert.equal(overlay.textContent,text.replace('\n\n','\n'))
+  assert.equal(overlay.dataset.edge,'top')
+  assert.equal(overlay.onclick,undefined)
+  relocate.value='bottom'
+  relocate.onchange()
+  assert.equal(overlay.dataset.edge,'bottom')
+  relocate.value=''
+  relocate.onchange()
+  placement.value='auto'
+  placement.onchange()
+  assert.equal(overlay.dataset.edge,'top')
+  mode.value='below'
+  mode.onchange()
+  assert.equal(overlay.hidden,true)
+  assert.equal(stage.classList.floated,false)
+  assert.equal(stage.querySelector('.full').textContent,text)
+  mode.value='only'
+  mode.onchange()
+  assert.equal(stage.classList.only,true)
+  mode.value='float'
+  mode.onchange()
+  assert.equal(stage.classList.floated,true)
+  image.naturalWidth=1152
+  image.naturalHeight=2048
+  mode.onchange()
+  assert.equal(image.parentElement.style['--image-width'],'405px')
+  assert.equal(image.parentElement.style['--image-height'],'720px')
+  image.naturalWidth=0
+  image.onerror()
+  assert.equal(stage.classList.floated,false)
 })

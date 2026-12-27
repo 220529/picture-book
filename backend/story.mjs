@@ -1,3 +1,5 @@
+import {readingRanges} from '../shared/readingDensity.ts'
+import {validFormat,capabilities} from '../shared/bookFormat.ts'
 import { Notice } from './errors.ts'
 
 export const styles = [
@@ -23,7 +25,9 @@ export const samples = [
 ]
 export const audiences=['0–2 岁','3 岁','4–5 岁','6 岁']
 export const defaultAudience=2
-export const ageHints=['每页约 5–20 字，认一认、学声音','每页约 15–30 字，动作和简单对话','每页约 20–45 字，听懂前因后果，翻页有回应','每页约 30–70 字，用细节发现因果']
+const readingNotes=['认一认、学声音','动作和简单对话','听懂前因后果，翻页有回应','用细节发现因果']
+export const ageHints=readingRanges.map(([low,high],i)=>'每页约 '+low+'–'+high+' 字，'+readingNotes[i])
+const storyLengthHints=['通常较短，适合一次短共读','通常简短，适合一次共读','通常适中，适合一次共读','可以展开更多情节，适合较长共读']
 const guides=[
   '适合 0–2 岁亲子共读，突出一个熟悉的物体或动作，轮廓清楚，背景简洁。',
   '适合 3 岁亲子共读，用动作与重复的短句表现生活中的小发现。',
@@ -36,12 +40,13 @@ export function readerGuide(audience=defaultAudience){
 }
 export function writingGuide(age=defaultAudience){
   return [
-    '讲已有故事时优先忠于原版。先理清原有的起因、角色关系、关键情节和结局，再按原顺序讲述，尽量保留原有的说法、对话和细节。除非明确要求，别自行改编、简写、混合版本或添加新的情节。用户给出原文且未要求改写时逐字保留。',
-    '按情节自然分段，不预设总字数和页数。需要更多篇幅就多写几段，保留重要事件、过渡和完整结局。',
+    '讲经典故事时选择一个常见版本，默认忠于原版主线，保留关键转折和结局。按目标年龄写成适合一次共读的精简版，不附带独立续篇、重复对话和次要枝节。用户明确指定完整版或版本时遵循要求。用户给出原文且未要求改写时逐字保留。',
+    '把目标年龄作为篇幅和语言的参考，'+storyLengthHints[age]+'。按故事本身自然安排，不必凑字数。先讲清主线，再酌情精简重复描写和不影响因果的枝节。',
+    '用户粘贴原文、要求保留全文、指定版本或明确要求完整版时，按原文和要求处理，不预设总字数和页数。',
     '把读者当作第一次听这个故事的孩子。只听正文、不看图也能听懂。先理清主角起初的处境、愿望和阻碍，按因果顺序理出每个重要转折、主角的选择和最终结果，再写完整成稿。',
     '重要角色第一次出场，交代怎样遇见、为什么参与。换地点或跳到另一天时点明去向和缘由。让关键物件有来处，约定、变化和例外前后相符。留下悬念后，下一段先回应线索，再推进新动作。',
     '给结局留足篇幅。高潮之后交代主角的选择、冲突的结果和最终处境。动作和表情可以呼应前文，不能代替故事本身的结局。原作的开放式或悲伤结局也要保留。',
-    '仅在原创或用户要求改写的范围内参考下列年龄建议。'+readerGuide(age)+ageHints[age]+'。用短句和中文双引号，明确谁在说话。',
+    '按共读年龄安排原创和经典故事的篇幅、句子和画面重点。'+readerGuide(age)+ageHints[age]+'。用户粘贴的原文按上一条要求保留。用短句和中文双引号，明确谁在说话。',
     ['围绕熟悉的小事，反复说一句孩子能跟读的短句。','让孩子猜一猜下一声或下一个动作，再用重复中的小变化回应。','让主角有一个具体愿望，试一试，遇到意外，再自己想办法。','让主角的选择带来结果，前文的小细节可以在结尾派上用场。'][age],
     '交稿前从头朗读检查每次转折，再对照开头和结尾，孩子能回答“起初想做什么？后来遇到什么？最后怎么样了？”吗？补回自己漏讲的情节，尊重原作和用户指定的结局。只交付最终一版，不输出检查过程。'
   ].join('\n')
@@ -53,8 +58,13 @@ export function illustration(input){
   if(!['auto','below','float','space','bubble'].includes(layout))throw new Notice('请选择版式。')
   const intent={faithful:'忠于原文，不增加道具或情节。',balanced:'适度补充色彩、环境和神态。',creative:'自由设计视觉伏笔和趣味细节，保留原文事实。'}
   if(!Object.hasOwn(intent,freedom))throw new Notice('请选择创作程度。')
-  const frame=size==='1152x2048'?'9∶16 全屏竖版':size==='1024x1536'?'竖版':size==='1024x1024'?'方形':size==='auto'?'':'横版'
-  return {style:styles[style],guide:readerGuide(audience),prefix:prefix.trim(),layout,frame,intent:intent[freedom]}
+  const frame=size==='1152x1536'?'3∶4 图文竖版':size==='1152x2048'?'9∶16 全屏竖版':size==='1024x1536'?'竖版':size==='1024x1024'?'方形':size==='auto'?'':'横版'
+  const format=validFormat(input.format)
+  if(input.format!==undefined&&!format)throw new Notice('请检查绘本用途和成品尺寸。')
+  const spread=format?.spread
+  const template=format?capabilities(format).template:undefined
+  const guide=readerGuide(audience)+(spread?' 对开跨页插画，左右贯通同一场景，无分栏和接缝。画面正中是书脊，左右各留出约 5% 宽的过渡背景，人物脸部和关键道具避开中线。':'')
+  return {style:styles[style],guide,prefix:prefix.trim(),layout,frame,template,intent:intent[freedom]}
 }
 export function layoutFor(layout,text){
   const quotes=[...text.matchAll(/“([^”\n]{1,14})”/g)]
@@ -64,11 +74,13 @@ export function layoutFor(layout,text){
   if(layout==='bubble'&&!talk||layout==='space'&&text.trim().length>32)return 'below'
   return layout
 }
-export function arrangement(layout,frame=''){
-  const portrait=frame.includes('竖版')?'主体和关键动作放在中间八成宽度内，远离底部和右缘。优先把人物放在中下部，上部自然留出两三行字的空间，按场景变化。':''
+export function arrangement(layout,{frame='',template}={}){
+  const post=template==='post'||(!template&&frame.includes('3∶4'))
+  const video=template==='video'||(!template&&frame.includes('9∶16'))
+  const portrait=post?'主角和动作集中在画面中下部，四周用枝叶等自然框景，正文区域色调浅暖。':video?'主体和关键动作放在中间八成宽度内，远离底部和右缘。优先把人物放在中下部，底部留出平台操作区。':''
   return ({bubble:'说话者靠左，朝右上方，右上方留一块干净的浅色区域供后期加对白，不画气泡。',
     space:'主体靠左，右侧留出约一半浅色干净背景，供后期添加文字。',
-    float:'画面铺满整页。'+portrait+'根据场景选一处自然留白。用大块干净的天空、墙面、草坡或水面容纳本页约两三行正文，明暗均匀，远离脸、手和关键道具。不要画文字、色块框、气泡或白边。',
+    float:'画面铺满整页。'+portrait+'全书构图统一在画面上方约'+(post?'四成':'四分之一')+'自然留白，用开阔的天空、墙面或浅色背景容纳正文，长对白适当增加留白，明暗均匀。人物的头脸、手和关键道具避开上方留白区。不要画文字、色块框、气泡或白边。',
     auto:'短对白可在右上角留白，主体放在左侧。'})[layout]||''
 }
 // 仅供独立试画。正式分镜和按页试画直接采用已确认的 AI 提示词。
@@ -76,38 +88,11 @@ export function testPrompt(input){
   const {prompt=samples[0][1],reference,cast=''}=input
   if(typeof cast!=='string'||cast.length>1200)throw new Notice('角色设定最多 1200 字。')
   if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1500)throw new Notice('请填写 1 到 1500 个字符的试画内容。')
-  const {style,guide,prefix,intent,frame,layout}=illustration(input)
-  return [prefix,cast.trim()&&'只采用本场景登场角色的外观设定。'+cast.trim(),intent,arrangement(layoutFor(layout,prompt),frame),guide,frame+'无字绘本插画。'+style+'。'+
+  const art=illustration(input)
+  const {style,guide,prefix,intent,frame,layout}=art
+  return [prefix,cast.trim()&&'只采用本场景登场角色的外观设定。'+cast.trim(),intent,arrangement(layoutFor(layout,prompt),art),guide,frame+'无字绘本插画。'+style+'。'+
     (reference?'参考上传图片中角色的外观，按新场景安排姿势、视线和背景。':'')+prompt.trim()].filter(Boolean).join('\n')
 }
 
-// 为模型标记原文位置。分段保留空白与完整对白，翻页位置由模型决定。
-export function storyUnits(text) {
-  const sentences = []
-  let start=0, depth=0
-  function end(i){
-    const part=text.slice(start,i)
-    if(part.trim())sentences.push(part)
-    else if(sentences.length)sentences[sentences.length-1]+=part
-    start=i
-  }
-  for (let i=0; i<text.length; i++) {
-    const c=text[i]
-    if ('“‘「『'.includes(c)) depth++
-    if ('”’」』'.includes(c)) depth=Math.max(depth-1,0)
-    if (depth) continue
-    const stop=/[。！？!?…]/.test(c) || (c==='.' && /\s/.test(text[i+1]||' ')) ||
-      ('”’」』'.includes(c) && /[。！？!?…]/.test(text[i-1]))
-    if (stop && !/[。！？!?…]/.test(text[i+1])) {
-      while (/\s/.test(text[i+1]||'X')) i++
-      end(i+1)
-    } else if (c==='\n') {
-      while (i+1<text.length && /\s/.test(text[i+1])) i++
-      end(i+1)
-    } else if (i-start>=2 && /[，；,;]/.test(c)) end(i+1)
-  }
-  end(text.length)
-  return sentences
-}
-
+export {storyUnits} from '../shared/pagination.ts'
 export {renderBook} from './reader.mjs'

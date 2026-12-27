@@ -4,11 +4,12 @@ import {InfoCircleOutlined,SettingOutlined,PauseCircleOutlined,PictureOutlined,R
 import {api,reason,imageUrl,transferText,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
 import {ReadButton} from './ReadButton'
 import {Pages,PromptInfo} from '../shared/Pages'
+import {PurposeTag} from '../shared/PurposeTag'
 import {StoryExport} from './StoryExport'
 import {Editions} from './Editions'
 import {PageEditor} from './PageEditor'
 import {missingPages} from './bookTasks'
-import {initialDrawing,drawIssue} from '../shared/options'
+import {drawingStatus,initialDrawing,drawIssue} from '../shared/options'
 import {UsageInfo} from '../shared/UsageInfo'
 import {DrawingControls} from '../shared/Controls'
 import {Picture} from '../shared/Picture'
@@ -132,7 +133,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     }
   }
   return <>
-    <div className="row heading"><div><h1>{book.title}</h1><p>{book.style.split('，')[0]} · {data.audiences[book.audience]} · {ready} / {book.pages.length} 页已配图 · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
+    <div className="row heading"><div><h1>{book.title}</h1><p><PurposeTag format={book.format} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size}/> {book.style.split('，')[0]} · {data.audiences[book.audience]} · {book.format?.spread&&book.pages.length*2+' 页正文 · '}{ready} / {book.pages.length} {book.format?.spread?'幅跨页':'页'}已配图 · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
       <Space wrap>
         {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
         <ReadButton id={id} storyId={data.shelf.find(b=>b.id===id)?.storyId??id} primary label={left?'预览绘本':'开始阅读'}/>
@@ -159,7 +160,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         description="重发可能重复计费。一键重试包含所有缺图页，已有原图的页面可单独重画或保留原图。"/>}
       {progress?<>
         <div className="row">
-          <Space wrap><Tag color="processing">{progress.paused?'等待已发请求':active.size?'绘制中':'排队中'}</Tag>
+          <Space wrap><Tag color="processing">{drawingStatus(progress)}</Tag>
             <strong>{group?.name} · {progress.model}</strong>
             <span>{active.size} 页正在绘制 · {progress.waiting} 页待画</span></Space>
           <Button icon={<PauseCircleOutlined/>} loading={busy} onClick={()=>run('stop')}>停止本书</Button>
@@ -178,7 +179,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       return <Card className="page-card" key={p.num} size="small" cover={
         p.image?<Picture src={imageUrl(id,p.image)} alt={'第 '+p.num+' 页插画'}/>:<div className="cover">{transfer?<Spin/>:<PictureOutlined/>}</div>}>
         <div className="row">
-          <Space size={4}><strong>第 {p.num} 页</strong>{info&&p.image&&<Info key={p.image} info={info} url={imageUrl(id,p.image)}/>}</Space>
+          <Space size={4}><strong>第 {book.format?.spread?p.num*2-1+'–'+p.num*2:p.num} 页</strong>{info&&p.image&&<Info key={p.image} info={info} url={imageUrl(id,p.image)}/>}</Space>
           <PromptInfo page={p}/>
         </div>
         <Typography.Paragraph className="story-text" ellipsis={{rows:3,expandable:'collapsible',symbol:open=>open?'收起':'展开'}}>{p.text.trim()}</Typography.Paragraph>
@@ -194,7 +195,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
       </Card>
     }}</Pages>
     {editing&&<PageEditor page={editing} cast={book.cast} data={data} pages={book.pages}
-      style={book.style} size={drawing?.size} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
+      style={book.style} size={drawing?.size} format={book.format} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
       save={async({num,text,prompt})=>{
         await api('edit',{id,page:num,text,prompt,before:editing})
         reload(i=>i+1)

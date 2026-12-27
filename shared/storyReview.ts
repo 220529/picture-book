@@ -1,10 +1,19 @@
 type Passage={num:number;text:string}
-export type StoryNote={kind:'开头'|'衔接'|'结尾';num:number;reason:string;addition?:string}
+export type StoryNote={kind:'开头'|'衔接'|'结尾';num:number;reason:string;addition?:string;unverified?:true}
 type Check=string|{reason?:unknown;addition?:unknown}
 type Audit={opening?:Check;ending?:Check;pages:{link?:Check}[]}
 
+// 未能核对模型的引文不代表正文缺了情节。已保存的分镜用固定提示表示同一情况。
+export function isStoryIssue(note:StoryNote){
+  return !note.unverified&&(!!note.addition||!note.reason.startsWith('分镜缺少可核实的原句。'))
+}
+
+export function storyIssueCount(notes?:StoryNote[]){
+  return Array.isArray(notes)?notes.filter(isStoryIssue).length:1
+}
+
 export function storyNeedsReview(book:{storyNotes?:StoryNote[]}){
-  return !Array.isArray(book.storyNotes)||book.storyNotes.length>0
+  return storyIssueCount(book.storyNotes)>0
 }
 
 // 根据页序插入，正文即便有整段重复也能准确定位。没有选中的建议不会进入原文。
@@ -36,7 +45,11 @@ function localConcern(previous:string,current:string,earlier:string,names:string
   return '“'+name+'”第一次出现在正文里。上一页留了悬念，孩子听得出这位角色是怎么来的吗？'
 }
 
-// 分镜检查以正文为依据。模型漏查、引用了图中的细节或只说“正常”，都不能当作已核对。
+// 引文仅在对应页内比对。允许换行、全半角和引号的排版差别，不改动正文。
+function quotation(text:string){
+  return text.normalize('NFKC').replace(/\s+/gu,'').replace(/[“”「」]/gu,'"').replace(/[‘’『』]/gu,"'")
+}
+
 export function reviewStory(pages:Passage[],cast:string|Record<string,string>,audit:Audit):StoryNote[]{
   const names=typeof cast==='string'?cast.split(/[；;\n]/).flatMap(row=>{
     const name=row.match(/^\s*([^：:]{1,20})[：:]/)?.[1]?.trim()
@@ -45,15 +58,25 @@ export function reviewStory(pages:Passage[],cast:string|Record<string,string>,au
   const notes:StoryNote[]=[]
   const source=pages.map(p=>p.text).join('')
   function check(kind:StoryNote['kind'],num:number,claim:Check|undefined,passages:Passage[],concern?:string){
-    const quote=typeof claim==='string'?claim.trim():''
+    const quote=typeof claim==='string'?quotation(claim):''
     const words=quote.match(/[\p{L}\p{N}]/gu)?.length??0
-    if(!concern&&words&&quote.length<=80&&passages.some(p=>p.text.includes(quote)&&(words>1||p.text.trim()===quote)))return
+    const matched=words>0&&quote.length<=80&&passages.some(p=>words>1?quotation(p.text).includes(quote):quotation(p.text)===quote)
+    // 模型摘录的动作只有在正文中确实出现时才有检查意义。
+    if(!concern&&matched){
+      if(kind==='结尾'&&quote.length<=40&&/(?:笑了|笑起来|笑着|微笑|眨了眨眼|点点头|点了点头|挥了挥手|[点拍敲跺摇摆]了[一二两三四五六七八九十几0-9]+下)[呀啊啦呢!。."']*$/.test(quote))
+        concern='结局摘录停在一个动作或表情上。主角的愿望和最后一个困难有交代吗？'
+      else return
+    }
     const issue=typeof claim==='object'?claim:null
     const reason=typeof issue?.reason==='string'?issue.reason.trim():''
     const addition=typeof issue?.addition==='string'?issue.addition.trim():''
-    const question={开头:'开头交代了主角的处境和愿望吗？',衔接:'连读这两页，能听懂接下来为什么会这样吗？',结尾:'开头的愿望有了什么结果？主要困难解决了吗？'}[kind]
-    notes.push({kind,num,reason:reason&&reason.length<=160?reason:concern??'分镜缺少可核实的原句。'+question,
-      ...(addition&&addition.length<=100&&!source.includes(addition)&&{addition})})
+    const detail=reason&&reason.length<=160?reason:concern
+    const suggestion=addition&&addition.length<=100&&!source.includes(addition)?addition:undefined
+    if(!detail&&!suggestion){
+      notes.push({kind,num,unverified:true,reason:'AI 引文未能与这一页的原文核对。'})
+      return
+    }
+    notes.push({kind,num,reason:detail??'请确认是否需要补入这句话。',...(suggestion&&{addition:suggestion})})
   }
   check('开头',1,audit.opening,pages.slice(0,2))
   let earlier=''
@@ -64,11 +87,6 @@ export function reviewStory(pages:Passage[],cast:string|Record<string,string>,au
     check('衔接',page.num,audit.pages[i]?.link,[page],localConcern(previous,page.text.trim(),earlier,names))
   }
   const unfinished=/(?:…|—{2}|\.{3}|未完待续|[，,：:])["”’」』。！!]*$/.test(source.trim())
-  // 若引用的“结果”只是一段反应，提醒回看结局。前一页已有明确结果时允许末页只写动作。
-  const reaction=typeof audit.ending==='string'&&audit.ending.length<=40&&
-    /(?:笑了|笑起来|笑着|微笑|眨了眨眼|点点头|点了点头|挥了挥手|[点拍敲跺摇摆]了[一二两三四五六七八九十几0-9]+下)[呀啊啦呢！。…”\s]*$/.test(audit.ending)
-  const ending=unfinished?'故事停在悬念或半句话上，请确认主要情节已有结果。':
-    reaction?'结局摘录停在一个动作或表情上。主角的愿望和最后一个困难有交代吗？':undefined
-  check('结尾',pages.length,audit.ending,pages.slice(-3),ending)
+  check('结尾',pages.length,audit.ending,pages.slice(-3),unfinished?'故事停在悬念或半句话上，请确认主要情节已有结果。':undefined)
   return notes
 }

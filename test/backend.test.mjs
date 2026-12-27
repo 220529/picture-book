@@ -10,6 +10,69 @@ const provider = { id: 'shared', limit: 1, base: 'https://studio.invalid/v1', mo
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
 const page = { num: 1, prompt: '一朵花' }
 
+test('自动绘制等本批全部落盘，间隔 3 秒自动续画，等待中允许其他任务使用名额',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const events=[],hold=Promise.withResolvers()
+  const queue=new DrawQueue({
+    dispatch(task,num){events.push(num);return 'image-'+num},
+    write(){return true},
+    finish(task){events.push('done'+task)},
+  },{generate:async({prompt})=>prompt==='1'?hold.promise:'image'})
+  const pages=Array.from({length:41},(_,i)=>({num:i+1,prompt:String(i+1)}))
+  queue.start('book',1,{...provider,limit:3},20,pages)
+  assert.equal(queue.progress('book').active.length,3)
+  await nextTurn()
+  assert.equal(queue.progress('book').done,19)
+  assert.equal(queue.progress('book').active[0].num,1)
+  t.mock.timers.tick(5000)
+  assert.equal(events.length,20)
+  hold.resolve('image')
+  await nextTurn()
+  assert.deepEqual(queue.progress('book').batch,{current:1,total:3,resting:true})
+  assert.throws(()=>queue.start('book',2,provider,1,[page]),/已有任务/)
+  queue.start('other',2,provider,1,[{...page,num:99}])
+  await nextTurn()
+  assert.deepEqual(events.slice(20),[99,'done2'])
+  queue.whenIdle(()=>events.push('idle'))
+  t.mock.timers.tick(2999)
+  assert.equal(events.length,22)
+  t.mock.timers.tick(1)
+  assert.deepEqual(queue.progress('book').batch,{current:2,total:3,resting:false})
+  await nextTurn()
+  assert.equal(queue.progress('book').done,40)
+  assert.equal(queue.progress('book').waiting,1)
+  t.mock.timers.tick(3000)
+  await nextTurn()
+  assert.deepEqual(events,[...pages.slice(0,20).map(p=>p.num),99,'done2',...pages.slice(20).map(p=>p.num),'done1','idle'])
+  assert.equal(queue.progress('book'),undefined)
+})
+
+test('批次间停止或本批发生异常时不再发送剩余页',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const stop of [true,false]){
+    const calls=[],events=[]
+    const queue=new DrawQueue({
+      dispatch(task,num){calls.push(num);return 'id'},
+      write(){return true},
+      pause(job,status){events.push(status)},
+      fail(){events.push('failed')},
+      finish(){events.push('finished')},
+    },{generate:async({prompt})=>{
+      if(!stop&&prompt==='20')throw Error('timeout')
+      return 'image'
+    }})
+    const pages=Array.from({length:39},(_,i)=>({num:i+1,prompt:String(i+1)}))
+    queue.start('book',1,{...provider,limit:20},20,pages)
+    await nextTurn()
+    if(stop)queue.stop('book')
+    t.mock.timers.tick(10000)
+    await nextTurn()
+    assert.equal(calls.length,20)
+    assert.deepEqual(events,[stop?'stopped':'failed','finished'])
+    assert.equal(queue.progress('book'),undefined)
+  }
+})
+
 test('试画占用分组名额，释放后绘制排队页，书库在最后一页写入后关闭', async () => {
   const gate = Promise.withResolvers()
   const closed = Promise.withResolvers()

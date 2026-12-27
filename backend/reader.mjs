@@ -1,4 +1,9 @@
+import {readFileSync} from 'node:fs'
+import {positionsFor,savePositions,validPositions} from '../shared/placement.ts'
+import {typefaces,faceOptions,readerSizes,standardText,readerTextKey,readTypography,saveTypography} from '../shared/typography.ts'
 import {wrapText,textSpots} from '../shared/floatText.ts'
+
+const readerOverlay=readFileSync(new URL('../shared/readerOverlay.css',import.meta.url),'utf8')
 
 const esc = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export function renderBook(book,editions=[],storyId='') {
@@ -14,15 +19,17 @@ export function renderBook(book,editions=[],storyId='') {
     (['float','below'].includes(book.layout)?'':'<option value="book">随书排版</option>')+
     '<option value="float">全图浮字</option><option value="below"'+(book.layout==='below'?' selected':'')+'>图上文下</option>'+
     '<option value="only">只看插图</option></select>'
+  const fonts='<select id="face" aria-label="阅读字体">'+faceOptions.map(o=>'<option value="'+o.value+'">'+o.label+'</option>').join('')+'</select>'+
+    '<select id="scale" aria-label="阅读字号">'+readerSizes.map(o=>'<option value="'+o.value+'">'+o.label+'</option>').join('')+'</select>'
   const body=book.pages.map(({num,text,image,layout})=>{
     const style=image?layout:'below'
     const quote=style==='bubble'?text.match(/“([^”\n]{1,14})”/):null
     const overlay=style==='space'?text.trim():quote?.[1]
     const caption=style==='space'?'':quote?(text.slice(0,quote.index).replace(/[：:]\s*$/,'。')+text.slice(quote.index+quote[0].length)).trim():text.trim()
     const markup=s=>esc(s).replace(/“[^”]+”/g,s=>'<b>'+s+'</b>')
-    const figure=image?'<figure><img alt="第 '+num+' 页插画" src="'+esc(image)+'">'+enlargeButton+
+    const figure=image?'<figure class="reader-art"><img alt="第 '+num+' 页插画" src="'+esc(image)+'">'+enlargeButton+
       (overlay?'<span class="layer" hidden>'+esc(overlay)+'</span>':'')+
-      '<button type="button" class="floating-text" hidden></button></figure>':'<aside>第 '+num+' 页 · 等待插画</aside>'
+      '<span class="reader-float" hidden></span></figure>':'<aside>第 '+num+' 页 · 等待插画</aside>'
     return '<section class="'+(quote?'bubble':'')+'" id="p'+num+'">'+figure+
       '<div class="copy"><p class="full">'+markup(text.trim())+'</p>'+
       (overlay&&caption?'<p class="short">'+markup(caption)+'</p>':'')+'</div></section>'
@@ -32,8 +39,8 @@ export function renderBook(book,editions=[],storyId='') {
 <title>${esc(book.title)}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fffdf6;color:#303d36;font:600 20px/1.55 'Songti SC',serif}
-main{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;text-align:center}
-header{display:flex;align-items:center;justify-content:center;position:relative;gap:16px;padding:6px 2vw}
+main{display:grid;grid-template-rows:minmax(0,1fr);height:100dvh;text-align:center}
+header{display:flex;align-items:center;justify-content:center;position:relative;gap:16px;padding:6px 2vw;background:#fffdf6}
 footer{position:fixed;inset:50% 10px auto;display:flex;justify-content:space-between;pointer-events:none}
 footer button{pointer-events:auto;background:#142221aa;width:42px;height:42px;padding:0;font:30px/1 system-ui}
 footer button:hover:not(:disabled){background:#236552}
@@ -72,30 +79,85 @@ b{color:#b04c29}small{font:16px system-ui;min-width:4em}
 .placed .short{display:block}
 figure{overflow:hidden;isolation:isolate}
 .immersive figure:before{content:"";position:absolute;inset:-28px;background:var(--art) center/cover;filter:blur(24px);opacity:.55}
-.floating-text{position:absolute;background:none;border:0;color:inherit;padding:0;border-radius:0;text-align:left;white-space:pre;cursor:default}
-.floating-text[data-switch]{cursor:pointer}
-.floating-text:focus-visible{outline:2px dashed currentColor;outline-offset:2px}
-.floated .full,.only .copy,.large .floating-text,.large #mode,.large .immersive figure:before{display:none}
+.reader-float{position:absolute;background:none;border:0;color:inherit;padding:0;border-radius:0;text-align:left;white-space:pre;cursor:default}
+.large #placement,.large #relocate,.large #scale,.large #face{display:none}
+.copy p,.layer{font-family:var(--reading-font,"Songti SC",serif)}
+.copy p{font-size:calc(clamp(${book.audience<2?25:21}px,2.35vw,34px) * var(--reading-scale,1))}
+@media(max-width:1180px){header.reader-bar{height:auto;flex-wrap:wrap;justify-content:flex-start}header.reader-bar span{display:none}header.reader-bar nav{position:static;flex:1;flex-wrap:wrap;justify-content:flex-end}header.reader-bar a{position:static}}
+@media(max-width:900px){
+ header.reader-bar{height:auto;flex-wrap:wrap;gap:6px}
+ header.reader-bar nav{position:static;flex-wrap:wrap;justify-content:flex-end;flex:1}
+ header.reader-bar a{position:static}header.reader-bar span{display:none}
+ nav select,nav button{min-height:31px;padding:3px 5px;font-size:13px}
+}
+.floated .full,.only .copy,.large .reader-float,.large #mode,.large .immersive figure:before{display:none}
+.enlarge{z-index:1}
 @media(orientation:portrait){section.open{grid-template-rows:minmax(44vw,1fr) auto}}
 @media(max-width:640px){header span{display:none}button{padding:10px 14px}footer button{width:34px;height:34px}p{margin:18px auto}}
 @media(orientation:landscape) and (max-height:560px){
   header{height:42px}nav button{padding-block:7px}
-  .copy p{font-size:18px}
+  .copy p{font-size:calc(18px * var(--reading-scale,1))}
   p{width:90%;font-size:19px;margin:0 auto;max-height:100%;overflow:auto}
 }
 .large footer,.large p,.large .enlarge,body:not(.large) #zoom{display:none}
-.large header{display:flex;position:fixed;inset:0 0 auto;z-index:1;pointer-events:none}
+.large header{display:flex;background:transparent}
 .large header a,.large header span,.large small{display:none}.large nav{pointer-events:auto}
 .large main{display:block;background:#101713}
 .large section.open{display:block}.large figure{height:100dvh}
-</style><main><header><a id="shelf" hidden href="/#shelf">‹ 书架</a><span>${esc(book.title)}</span><small aria-live="polite"></small><nav>${picker}${mode}<button id="zoom">看大图</button><button id="full">全屏</button></nav></header>${body}
+${readerOverlay}
+</style><main><div class="reader-tools"><header class="reader-bar"><a id="shelf" hidden href="/#shelf">‹ 书架</a><span>${esc(book.title)}</span><small aria-live="polite"></small><nav>${picker}${mode}${fonts}<select id="placement" aria-label="全书浮字位置"><option value="top">全书靠上</option><option value="bottom">全书靠下</option><option value="auto">自动避让</option></select><select id="relocate" aria-label="本页浮字位置"><option value="">本页随全书</option><option value="top">本页靠上</option><option value="bottom">本页靠下</option><option value="auto">本页自动</option></select><button id="zoom">看大图</button><button id="full">全屏</button></nav></header></div>${body}
 <footer><button id="prev" aria-label="上一页">‹</button><button id="next" aria-label="下一页">›</button></footer></main>
 <script>
 ${wrapText.toString()}
 ${textSpots.toString()}
+const typefaces=${JSON.stringify(typefaces)},readerSizes=${JSON.stringify(readerSizes)},standardText=${JSON.stringify(standardText)}
+${readerTextKey.toString()}
+${readTypography.toString()}
+${saveTypography.toString()}
+const typography=readTypography()
+const face=document.querySelector('#face'),scaleMenu=document.querySelector('#scale')
+function applyTypography(){
+ document.body.style?.setProperty('--reading-font',typefaces[typography.face].family)
+ document.body.style?.setProperty('--reading-scale',String(typography.scale))
+}
+if(face&&scaleMenu){
+ face.value=typography.face
+ scaleMenu.value=String(typography.scale)
+ face.onchange=scaleMenu.onchange=()=>{
+  typography.face=face.value
+  typography.scale=Number(scaleMenu.value)
+  saveTypography(typography)
+  applyTypography()
+  placeButton()
+ }
+ applyTypography()
+}
 const mode=document.querySelector('#mode')
-if(mode)mode.onchange=()=>{positions.clear();placeButton()}
-const positions=new Map()
+const tools=document.querySelector('.reader-tools')
+document.onclick=e=>{
+ if(e.target.closest('.reader-bar,button'))return
+ if(window.matchMedia('(pointer: coarse)').matches||e.pointerType==='touch')tools.classList.toggle('is-open')
+ else tools.classList.remove('is-open')
+}
+${validPositions.toString()}
+${positionsFor.toString()}
+${savePositions.toString()}
+const positionId=${JSON.stringify(book.id||'').replaceAll('<','\\u003c')}
+const positions=positionsFor(positionId)
+const placement=document.querySelector('#placement'),relocate=document.querySelector('#relocate')
+if(mode)mode.onchange=placeButton
+placement.value=positions.base
+placement.onchange=()=>{
+ positions.base=placement.value
+ savePositions(positionId,positions)
+ placeButton()
+}
+relocate.onchange=()=>{
+ if(relocate.value)positions.pages[i+1]=relocate.value
+ else delete positions.pages[i+1]
+ savePositions(positionId,positions)
+ placeButton()
+}
 const pages=[...document.querySelectorAll('section')],prev=document.querySelector('#prev'),next=document.querySelector('#next'),full=document.querySelector('#full')
 const zoom=document.querySelector('#zoom')
 function enlarge(on){
@@ -116,11 +178,12 @@ const bookmark='reading:'+location.pathname
 let i=Number(location.hash.slice(2))-1
 if(!location.hash)try{i=Number(localStorage.getItem(bookmark))-1}catch{}
 function go(n){
+ tools?.classList?.remove('is-open')
  i=Number.isInteger(n)&&n>=0&&n<pages.length?n:0
  pages.forEach((s,j)=>s.classList.toggle('open',i===j))
  zoom.hidden=!pages[i].querySelector('img')
  if(zoom.hidden)enlarge(false)
- document.querySelector('small').textContent=(i+1)+' / '+pages.length
+ document.querySelector('small').textContent=${book.format?.spread?"(2*i+1)+'–'+(2*i+2)+' / '+(pages.length*2)":"(i+1)+' / '+pages.length"}
  prev.disabled=i===0
  next.ariaLabel=next.title=i===pages.length-1?'从头读':'下一页'
  try{localStorage.setItem(bookmark,String(i+1))}catch{}
@@ -141,13 +204,15 @@ document.ontouchend=e=>{
 // object-fit 会留下空白，让按钮跟着实际画面的右下角移动。
 function placeButton(){
  const page=pages[i],img=page.querySelector('img')
+ if(face&&scaleMenu)face.hidden=scaleMenu.hidden=mode?.value==='only'
+ placement.hidden=relocate.hidden=mode?.value!=='float'||!img
  if(!img)return
  const large=document.body.classList.contains('large')
  const choice=mode?.value
  const floating=choice==='float'&&!large
  const button=img.nextElementSibling
  const layer=page.querySelector('.layer')
- const overlay=mode&&page.querySelector('.floating-text')
+ const overlay=mode&&page.querySelector('.reader-float')
  if(overlay){
    overlay.hidden=true
    if(layer)layer.hidden=true
@@ -175,33 +240,30 @@ function placeButton(){
  if(floating&&overlay){
    const text=page.querySelector('.full').textContent
    const minimum=${book.audience<2?21:18}
-   const size=Math.round(Math.max(minimum,Math.min(36,width*.045)))
-   let spots=textSpots(img,width,height,text,size)
-   if(!spots.length&&size>minimum)spots=textSpots(img,width,height,text,Math.max(minimum,Math.round(size*.81)))
+   const size=Math.max(16,Math.round(Math.max(minimum,Math.min(36,width*.045))*typography.scale))
+   relocate.value=positions.pages[i+1]||''
+   const position=relocate.value||positions.base
+   img.parentElement.style.setProperty('--image-width',width+'px')
+   img.parentElement.style.setProperty('--image-height',height+'px')
+   const spots=position==='auto'?textSpots(img,width,height,text,size,0,typefaces[typography.face].family):[]
+   overlay.hidden=false
+   overlay.removeAttribute('style')
    if(!spots.length){
-     page.classList.toggle('floated',false)
-     align()
-     return
-   }
-   function show(index){
-     const s=spots[index]
+     overlay.dataset.edge=position==='bottom'?'bottom':'top'
+     overlay.textContent=text.replace(/\\n+/g,'\\n')
+   }else{
+     delete overlay.dataset.edge
+     const s=spots[0]
      Object.assign(overlay.style,{left:left+s.x+'px',top:top+s.y+'px',color:s.ink,font:s.font,lineHeight:s.leading+'px'})
      overlay.textContent=s.lines.join('\\n')
-     overlay.hidden=false
-     positions.set(i,index)
    }
-   overlay.toggleAttribute('data-switch',spots.length>1)
-   overlay.title=spots.length>1?'点一下文字，换个位置':''
-   overlay.tabIndex=spots.length>1?0:-1
-   overlay.onclick=spots.length>1?()=>show((positions.get(i)+1)%spots.length):null
-   show((positions.get(i)||0)%spots.length)
    return
  }
  if(!overlay||choice!=='book'||!layer)return
  layer.style.width=width*.43+'px'
  layer.style.right=left+width*.05+'px'
  layer.style.top=top+height*.07+'px'
- layer.style.fontSize=Math.max(17,Math.min(31,width*.038))+'px'
+ layer.style.fontSize=Math.max(16,Math.max(17,Math.min(31,width*.038))*typography.scale)+'px'
  layer.hidden=false
  layer.hidden=width<285||layer.offsetHeight>height*.68
  page.classList.toggle('placed',!layer.hidden)
@@ -209,9 +271,9 @@ function placeButton(){
 }
 if(window.ResizeObserver){const observer=new ResizeObserver(placeButton);for(const img of document.images)observer.observe(img)}
 window.onresize=placeButton
-for(const img of document.images)img.onload=placeButton
+for(const img of document.images)img.onload=img.onerror=placeButton
 document.onkeydown=e=>{
- if(e.target===mode&&mode||edition&&e.target===edition)return
+ if(e.target===placement||e.target===mode&&mode||edition&&e.target===edition)return
  if(e.key==='ArrowRight')next.click()
  if(e.key==='ArrowLeft')prev.click()
  if(e.key==='Escape')enlarge(false)

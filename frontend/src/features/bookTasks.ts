@@ -1,4 +1,5 @@
 import {api,reason,type Detail,type Entry,type Home} from '../api/index.ts'
+import {shelfPurpose} from '../shared/artPreferences.ts'
 import {drawIssue,shelfStatus} from '../shared/options.ts'
 
 export function taskBooks({shelf,jobs}:Pick<Home,'shelf'|'jobs'>){
@@ -26,7 +27,7 @@ type Retry={label:string;count:number;input:{id:string;after:number;useReference
 export async function prepareRetries(books:Entry[],data:Home,request=api){
   const items:Retry[]=[],skipped:string[]=[]
   for(const book of books){
-    const label='《'+book.title+'》· '+book.style.split('，')[0]
+    const label='《'+book.title+'》· '+shelfPurpose(book.size,book.format).label+' · '+book.style.split('，')[0]
     if(book.exportPending||book.taskState==='running'||book.ready===book.total){
       skipped.push(label+' · '+shelfStatus(book).state)
       continue

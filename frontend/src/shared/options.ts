@@ -18,8 +18,15 @@ export function groupShelf(books:Entry[]){
   return [...groups.values()]
 }
 
+export function drawingStatus({paused,active,batch}:Job){
+  if(paused)return '等待已发请求'
+  if(batch?.resting)return '即将自动续画第 '+(batch.current+1)+' 批'
+  const status=active.length?'绘制中':'排队中'
+  return batch?'第 '+batch.current+'/'+batch.total+' 批'+status:status
+}
+
 export function shelfStatus(book:Entry,job?:Job):{state:string;label:string;color:string;read?:boolean}{
-  if(job)return {label:'查看进度',color:'processing',state:job.paused?'等待已发请求':job.active.length?'绘制中':'排队中'}
+  if(job)return {label:'查看进度',color:'processing',state:drawingStatus(job)}
   const done=book.ready===book.total
   const warning=(state:string)=>({state,label:'查看详情',color:'warning'})
   if(book.reviewCount)return warning(book.reviewCount+' 页待核对')

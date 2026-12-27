@@ -9,6 +9,7 @@ import { Manuscripts } from './books/manuscripts.mjs'
 import { BookService } from './books/service.ts'
 import { DrawQueue } from './drawing/queue.ts'
 import { ChatHistory } from './chat/history.mjs'
+import { preferences } from './preferences.ts'
 import { routes } from './http/routes.ts'
 import { createHttpServer } from './http/server.mjs'
 
@@ -25,7 +26,7 @@ export function build({root = storage, connect, sendToTrash} = {}) {
   const models = new ModelService(providers, queue, images, createTextClient(connect), chats)
   const manuscripts = new Manuscripts(library.db,models)
   const books = new BookService(library, providers, queue)
-  const server = createHttpServer(routes({library, books, providers, models, queue, chats, manuscripts}))
+  const server = createHttpServer(routes({preferences:preferences(root), library, books, providers, models, queue, chats, manuscripts}))
   server.once('close', () => queue.whenIdle(() => manuscripts.whenIdle(() => library.db.close())))
   return {server, library}
 }

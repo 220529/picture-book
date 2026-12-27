@@ -10,6 +10,7 @@ import {sendToTrash} from './books/systemTrash.mjs'
 import {useTrials} from './books/trials.mjs'
 import {DrawingStore} from './drawing/store.mjs'
 import {storyNeedsReview} from '../shared/storyReview.ts'
+import {sameComposition} from '../shared/bookFormat.ts'
 
 export class Library {
   constructor(root,trash=sendToTrash) {
@@ -40,7 +41,7 @@ export class Library {
     catch (error){this.db.exec('ROLLBACK');throw error}
   }
   shelf(){
-    return this.db.prepare(`SELECT b.id,COALESCE(e.story,b.id) AS storyId,title,created,style,b.layout,b.audience,d.provider,d.model,
+    return this.db.prepare(`SELECT b.id,COALESCE(e.story,b.id) AS storyId,title,created,style,b.layout,b.audience,d.provider,d.model,f.spec,
       COALESCE((SELECT COALESCE(j.size,'auto') FROM pages q JOIN draw_pages a ON a.num=q.num AND a.file_id=substr(q.image,5,36)
         JOIN draw_jobs j ON j.id=a.job AND j.book=q.book WHERE q.book=b.id ORDER BY q.num LIMIT 1),d.size) AS size,count(*) AS total,count(p.image) AS ready,count(p.error) AS errors,
       (SELECT image FROM pages WHERE book=b.id AND image IS NOT NULL ORDER BY num LIMIT 1) AS cover,
@@ -48,9 +49,10 @@ export class Library {
       (SELECT count(*) FROM draw_pages a JOIN draw_jobs j ON j.id=a.job
         WHERE j.book=b.id AND a.state='unknown' AND a.reviewed IS NULL) AS reviewCount,
       EXISTS(SELECT 1 FROM pending_exports WHERE book=b.id) AS exportPending
-      FROM books b JOIN pages p ON b.id=p.book LEFT JOIN book_drawing d ON d.book=b.id
+      FROM books b JOIN pages p ON b.id=p.book LEFT JOIN book_drawing d ON d.book=b.id LEFT JOIN book_formats f ON f.book=b.id
       LEFT JOIN book_editions e ON e.book=b.id
       GROUP BY b.id ORDER BY created DESC,b.rowid DESC`).all()
+      .map(({spec,...entry})=>spec?{...entry,format:JSON.parse(spec)}:entry)
   }
   storyId(id){
     return this.db.prepare('SELECT story FROM book_editions WHERE book=?').get(id)?.story??id
@@ -132,7 +134,8 @@ export class Library {
     const book=this.db.prepare('SELECT * FROM books WHERE id=?').get(id)
     if(!book) throw new Notice('未找到这本书。')
     const pages=this.db.prepare('SELECT * FROM pages WHERE book=? ORDER BY num').all(id)
-    return {...book,pages:pages.map(p=>({...p,layout:layoutFor(book.layout,p.text)}))}
+    const spec=this.db.prepare('SELECT spec FROM book_formats WHERE book=?').get(id)?.spec
+    return {...book,...(spec&&{format:JSON.parse(spec)}),pages:pages.map(p=>({...p,layout:layoutFor(book.layout,p.text)}))}
   }
   folderName(id){
     const row=this.db.prepare('SELECT name FROM book_folders WHERE book=?').get(id)
@@ -147,18 +150,22 @@ export class Library {
     if(!row||row.revision!==revision)throw new Notice('书稿已变化，请刷新后再提交。')
     if(row.book)return row.book
     if(!row.plan||!['ready','failed'].includes(row.state))throw new Notice('请先确认书稿的分镜。')
-    const {book}=JSON.parse(row.plan)
+    const {book,format,input:saved}=JSON.parse(row.plan)
+    if(!sameComposition(format,input.format))throw new Notice('绘本用途或跨页设置已变化，请先重新分镜。')
+    if(saved.targetPages!==input.targetPages||
+      JSON.stringify(saved.pageEnds)!==JSON.stringify(input.pageEnds))throw new Notice('分页要求已变化，请先重新分镜。')
     if(storyNeedsReview(book))throw new Notice('请先打开书稿，检查故事的开头、衔接和结尾。')
     const pages=input.outline?.pages
     if(book.source!==String(input.story??'').replace(/\r\n?/g,'\n').trim()||!Array.isArray(pages)||
       book.pages.length!==pages.length||book.outline.pages.some((p,i)=>p.end!==pages[i]?.end))
       throw new Notice('正文或分页已变化，请重新分镜后再生成。')
   }
-  create({title,source,style,cast,pages,audience,layout},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
+  create({title,source,style,cast,pages,audience,layout,format},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
     const id=randomUUID()
     const name=prepareFolder(this.folder,{id,title:storyId?title+' · '+style.split('，')[0]:title})
     const task=this.transaction(()=>{
       this.db.prepare('INSERT INTO books VALUES(?,?,?,?,?,?,?,?)').run(id,title,source,style,cast,new Date().toISOString(),audience,layout)
+      if(format)this.db.prepare('INSERT INTO book_formats(book,spec) VALUES(?,?)').run(id,JSON.stringify(format))
       if(storyId)this.db.prepare('INSERT INTO book_editions(book,story) VALUES(?,?)').run(id,storyId)
       if(reference)this.db.prepare('INSERT INTO book_references VALUES(?,?)').run(id,reference)
       this.db.prepare('INSERT INTO book_folders VALUES(?,?)').run(id,name)

@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {suggestPlan} from '../backend/planning.mjs'
 import {writingGuide,storyUnits} from '../backend/story.mjs'
-import {addPassages,reviewStory,storyNeedsReview} from '../shared/storyReview.ts'
+import {addPassages,reviewStory,storyIssueCount,storyNeedsReview} from '../shared/storyReview.ts'
 import {currentPreview} from '../frontend/src/features/draft.ts'
 import {fixture,config,reply} from './fixture.mjs'
 
@@ -15,11 +15,13 @@ const evidence=text=>({
 })
 const positions=notes=>notes.map(n=>[n.kind,n.num])
 
-test('聊天和按书名写故事都优先忠实讲述，年龄不限制故事总长，明确改写才改变原稿',async t=>{
+test('聊天和按书名写故事按年龄控制篇幅，用户原文与明确改写要求优先',async t=>{
+  const storyLengths=['较短','简短','适中','展开更多情节']
   for(let age=0;age<4;age++){
     const rules=writingGuide(age)
     assert.doesNotMatch(rules,/全篇约|用一个可见的小动作收尾/)
-    for(const phrase of ['不预设总字数和页数','忠于原版','第一次出场','高潮之后','最后怎么样了'])assert(rules.includes(phrase))
+    for(const phrase of ['不预设总字数和页数','忠于原版','按共读年龄安排原创和经典故事','第一次出场','高潮之后','最后怎么样了'])assert(rules.includes(phrase))
+    assert(rules.includes(storyLengths[age]))
   }
   const prompts=[]
   const f=await fixture(t,async(url,key,body)=>{
@@ -31,6 +33,8 @@ test('聊天和按书名写故事都优先忠实讲述，年龄不限制故事�
   const {history,text}=await f.api('chat',{message:'讲过河的故事',textProvider})
   assert.equal(byTitle.text,input.story)
   assert.equal(text,input.story)
+  assert.match(prompts[0],/通常适中/)
+  assert.match(prompts[1],/独立续篇仅在用户明确要求完整版时纳入/)
   await f.api('chat',{textProvider,message:'补上过河的过程',sourceIndex:1,
     conversation:{day:history.day,id:history.active.id,revision:2}})
   assert.equal(prompts.length,3)
@@ -75,8 +79,22 @@ test('缺少核对、错页、图中才有的事件和半途停止均不当作�
   assert.deepEqual(positions(notes),[['开头',1],['衔接',2],['衔接',3],['结尾',3]])
   assert.match(notes[1].reason,/半句话/)
   assert.match(notes.at(-1).reason,/悬念/)
+  assert.equal(storyIssueCount(notes),2)
   assert.equal(reviewStory(pages,'',{pages:[]}).length,4)
   assert(storyNeedsReview({}))
+})
+
+test('引文只差空白、引号和全半角可核对，漏引、概括和错页只在详情注明',()=>{
+  const pages=['小蝌蚪想找妈妈。','“找到了！”\n\n小蝌蚪们高兴地叫。','他们天天跟着妈妈去捉虫。']
+    .map((text,i)=>({num:i+1,text}))
+  const audit={opening:'小蝌蚪',pages:[{},{link:'"找到了!" 小蝌蚪们高兴地叫。'},{link:'天天跟着妈妈'}],ending:'跟着妈妈去捉虫'}
+  assert.deepEqual(reviewStory(pages,'',audit),[])
+  const notes=reviewStory(pages,'',{...audit,pages:[{},{},{link:'小蝌蚪想找妈妈'}],ending:'小蝌蚪笑了。'})
+  assert.deepEqual(positions(notes),[['衔接',2],['衔接',3],['结尾',3]])
+  assert(notes.every(n=>n.unverified))
+  assert(!storyNeedsReview({storyNotes:notes}))
+  assert.equal(storyIssueCount([{kind:'结尾',num:3,reason:'分镜缺少可核实的原句。开头的愿望有了什么结果？'}]),0)
+  assert.equal(storyIssueCount([...notes,{kind:'开头',num:1,reason:'谁要找妈妈？'}]),1)
 })
 
 test('补句只在明确采用后按页插入，保留相同原句和段落，正文变更后须重新分镜',async()=>{
@@ -98,4 +116,24 @@ test('补句只在明确采用后按页插入，保留相同原句和段落，�
   assert.equal(story,'快回来！\n\n妹妹也喊。\n\n快回来！')
   assert.equal(currentPreview(plan,{...draft,story}),undefined)
   assert.equal(book.source,draft.story)
+})
+
+test('指定分镜数不裁减原文，不沿用旧分镜，错误页数不当作成功', async()=>{
+  const text={...input,targetPages:2}
+  const plan={input,book:{pages:[]}}
+  assert.equal(currentPreview(plan,text),undefined)
+  for(const invalid of [0,-1,1.1,1000,null,'2']){
+    await assert.rejects(suggestPlan({...input,targetPages:invalid},()=>assert.fail()),/整数/)
+  }
+  await assert.rejects(suggestPlan(text,async()=>JSON.stringify(evidence(lines))),/指定了 2 幅.*返回 4 幅/)
+  const {storyUnits,suggestEnds}=await import('../shared/pagination.ts')
+  const units=storyUnits('小羊问：“去哪儿？”\n妈妈说：“去河边。”\n\n第二天，小羊醒了。')
+  const ends=suggestEnds(units,2)
+  assert.equal(units.slice(0,ends[0]).join('').trim(),'小羊问：“去哪儿？”\n妈妈说：“去河边。”')
+  for(let i=1;i<=units.length;i++){
+    const cuts=suggestEnds(units,i)
+    assert.equal(cuts.length,i)
+    assert.equal(cuts.at(-1),units.length)
+    assert(cuts.every((n,j)=>n>(cuts[j-1]??0)))
+  }
 })

@@ -31,7 +31,7 @@ export function wrapText(text:string,measure:(s:string)=>number,width:number){
 export type TextSpot={x:number;y:number;width:number;lines:string[];ink:string;font:string;leading:number}
 
 // 阅读器也会把这些函数嵌进离线 HTML。函数仅依赖浏览器和这里的其他函数。
-export function textSpots(image:HTMLImageElement|HTMLCanvasElement,w:number,h:number,text:string,size:number,bottom=0):TextSpot[]{
+export function textSpots(image:HTMLImageElement|HTMLCanvasElement,w:number,h:number,text:string,size:number,bottom=0,family='"Songti SC","STSong","PingFang SC",serif'):TextSpot[]{
   if(!text.trim()||text.length>150||w<8*size||h-bottom<3*size)return []
   const cols=96,rows=Math.round(cols*h/w)
   if(rows<8||rows>320)return []
@@ -44,8 +44,8 @@ export function textSpots(image:HTMLImageElement|HTMLCanvasElement,w:number,h:nu
   try{
     ctx.drawImage(image,0,0,cols,rows)
     pixels=ctx.getImageData(0,0,cols,rows).data
-  }catch{return []} // 部分浏览器不允许 file: 网页读取像素，此时使用图下正文。
-  const font='600 '+size+'px "Songti SC","STSong","PingFang SC",serif'
+  }catch{return []} // 部分浏览器不允许离线网页读取像素，交给调用方选择备用位置。
+  const font='600 '+size+'px '+family
   ctx.font=font
   const measure=(s:string)=>ctx.measureText(s).width
   const leading=Math.round(size*1.52)

@@ -2,9 +2,10 @@ import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react'
 import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {Tasks,inProgress} from '../features/Tasks'
-import {BookDetail} from '../features/BookDetail'
+
 import {discover} from '../shared/catalog'
 import {api,reason,type Home} from '../api'
+const BookDetail=lazy(()=>import('../features/BookDetail').then(m=>({default:m.BookDetail})))
 const Shelf=lazy(()=>import('../features/Shelf').then(m=>({default:m.Shelf})))
 const CreateBook=lazy(()=>import('../features/CreateBook').then(m=>({default:m.CreateBook})))
 const Services=lazy(()=>import('../features/settings/Services').then(m=>({default:m.Services})))

@@ -4,16 +4,17 @@ import {BellOutlined,LoadingOutlined,RedoOutlined} from '@ant-design/icons'
 import {api,reason,type Home,type ManuscriptTask} from '../api'
 import {cacheKey,generateFromTask,localChanges} from './manuscript'
 import {prepareRetries,submitRetries,taskBooks,taskResults} from './bookTasks'
+import {PurposeTag} from '../shared/PurposeTag'
 import {UsageInfo} from '../shared/UsageInfo'
 import {trialStatus} from '../shared/TrialStatus'
-import {shelfStatus} from '../shared/options'
+import {drawingStatus,shelfStatus} from '../shared/options'
 
 export const inProgress=(t:ManuscriptTask)=>t.state==='queued'||t.state==='running'
 export function taskLabel(t:ManuscriptTask){
   if(t.state==='queued')return '等待写提示词'
   if(t.state==='failed')return '待办 · 分镜失败'
   if(t.retrying)return '达到长度限制 · 正以 '+t.retrying+' Token 重试一次'
-  if(t.state==='ready')return t.storyIssues?'故事有 '+t.storyIssues+' 处待检查':t.pages+' 页分镜待确认'
+  if(t.state==='ready')return t.storyIssues?'故事有 '+t.storyIssues+' 处待检查':t.format?.spread?t.pages+' 幅跨页 · '+t.pages*2+' 页正文待确认':t.pages+' 页分镜待确认'
   return '正在写提示词 · '+Math.max(0,Math.floor((Date.now()-(t.started??t.created))/1000))+' 秒'
 }
 type Props={data:Home;refresh:()=>void}
@@ -33,7 +34,7 @@ export function ManuscriptRows({data,refresh,close}:{close?:()=>void}&Props){
     }
   }
   async function remove(t:ManuscriptTask){
-    if(!await modal.confirm({title:'撤销《'+t.title+'》的书稿？',content:'将删除这份书稿、参考图和分镜，无法恢复。已成书的绘本不受影响。',okText:'确认撤销',autoFocusButton:'cancel',cancelText:'取消',okButtonProps:{danger:true}}))return
+    if(!await modal.confirm({title:'撤销《'+t.title+'》的书稿？',content:<><PurposeTag format={t.format} size={t.size}/> 将删除这份书稿、参考图和分镜，无法恢复。已成书的绘本不受影响。</>,okText:'确认撤销',autoFocusButton:'cancel',cancelText:'取消',okButtonProps:{danger:true}}))return
     try{
       await api('manuscripts/remove',{id:t.id,revision:t.revision})
       try{sessionStorage.removeItem(cacheKey(t.id))}catch{}
@@ -53,7 +54,7 @@ export function ManuscriptRows({data,refresh,close}:{close?:()=>void}&Props){
       if(current)document.getElementById(ready?'preview':'story-planning')?.scrollIntoView({block:ready?'start':'center'})
     }
     return <div className="row task-entry" key={t.id}>
-      <div><h3>{t.title}</h3><div className="hint">
+      <div><h3>{t.title} <PurposeTag format={drawing?.format??t.format} size={drawing?.size??t.size}/></h3><div className="hint">
         <Tag color={inProgress(t)?'processing':ready&&!t.storyIssues?'success':'warning'}>{taskLabel(t)}</Tag>
         {new Date(t.created).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
       </div></div>
@@ -67,6 +68,7 @@ export function ManuscriptRows({data,refresh,close}:{close?:()=>void}&Props){
             {remaining?'生成绘本':'保存绘本'}
           </Button>
           {remaining>0&&<UsageInfo>使用「{provider.name}」的 {drawing?.model??t.model} 绘制 {remaining} 页。
+            {remaining>data.drawLimits.max&&'提交一次即可，系统会自动续画剩余页面。'}
             {!!t.adopted&&'复用已采用的 '+t.adopted+' 页。'}沿用书稿的提示词、画幅、画质和角色参考设置。
           </UsageInfo>}
         </>}
@@ -83,8 +85,9 @@ export function Tasks({data,refresh}:Props){
     const results=taskResults(previous.current,data)
     previous.current=data
     for(const result of results){
+      const item=data.shelf.find(b=>b.id===result.id)??data.manuscripts.find(m=>m.id===result.id)
       notification.open({key:result.id,title:result.status,type:result.warning?'warning':'success',
-        description:<>《{result.title}》 <Button type="link" size="small" href={result.href}
+        description:<>《{result.title}》{item&&<PurposeTag format={item.format} size={item.size}/>} <Button type="link" size="small" href={result.href}
           onClick={()=>notification.destroy(result.id)}>查看</Button></>,placement:'bottomRight',duration:4})
     }
   },[data,notification])
@@ -134,8 +137,8 @@ export function Tasks({data,refresh}:Props){
       {jobs.map(j=>{
         const book=shelf.find(b=>b.id===j.id)
         return <div className="task-entry" key={j.id}><div className="row">
-          <h3>{book?.title||'绘本'}</h3><Button href={'#book/'+j.id} size="small" onClick={close}>查看绘本</Button></div>
-          <p className="hint">{book?.style.split('，')[0]} · {j.paused?'等待已发请求':j.active.length?'绘制中':'排队中'} · 本次完成 {j.done} / {j.total} 页</p>
+          <h3>{book?.title||'绘本'} {book&&<PurposeTag format={book.format} size={book.size}/>}</h3><Button href={'#book/'+j.id} size="small" onClick={close}>查看绘本</Button></div>
+          <p className="hint">{book?.style.split('，')[0]} · {drawingStatus(j)} · 本次完成 {j.done} / {j.total} 页</p>
           <Progress size="small" percent={Math.floor(100*j.done/j.total)} showInfo={false}/>
         </div>
       })}
@@ -145,7 +148,7 @@ export function Tasks({data,refresh}:Props){
           {i===0&&<Button type="primary" icon={<RedoOutlined/>} loading={retrying} onClick={retryAll}>一键重试</Button>}
         </div>
         {items.map(b=><div key={b.id} className="row task-entry">
-        <div><h3>{b.title}</h3><p className="hint"><Tag color={i?'success':'warning'}>{shelfStatus(b).state}</Tag>{b.style.split('，')[0]}
+        <div><h3>{b.title} <PurposeTag format={b.format} size={b.size}/></h3><p className="hint"><Tag color={i?'success':'warning'}>{shelfStatus(b).state}</Tag>{b.style.split('，')[0]}
           {b.ready<b.total&&' · '+b.ready+' / '+b.total+' 页'}</p></div>
         <Button size="small" href={'#book/'+b.id} onClick={close}>查看绘本</Button>
         </div>)}

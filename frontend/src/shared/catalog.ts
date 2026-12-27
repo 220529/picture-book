@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api,type Service,type Home,type Drawing} from '../api'
-import {newSize,rememberSize} from './artPreferences'
+import {formatFromSize,formats} from '../../../shared/bookFormat'
+import {newFormat,rememberSize} from './artPreferences'
 import {initialDrawing} from './options'
 
 export type Catalog={models:string[];levels?:Record<string,string[]>;time?:number}
@@ -21,11 +22,12 @@ export function saveAge(value:number){save('age',value)}
 export function newDrawing(data:Home,saved?:Drawing){
   const last=saved??read<Drawing>('image')
   const drawing=last&&data.imageProviders.some(s=>s.id===last.provider&&!s.needsKey&&!s.issue)?last:initialDrawing(data)
-  return {...drawing,size:saved?.size??newSize(drawing.size)}
+  const option=saved?{size:saved.size??drawing.size,format:saved.format??formatFromSize(saved.size)??formats.screen}:newFormat()
+  return {...drawing,...option}
 }
 export function rememberDrawing(value:Drawing){
   const {provider,model,size,quality,automatic,concurrency}=value
-  if(size)rememberSize(size)
+  if(size)rememberSize(size,value.format)
   if(provider&&model.trim())save('image',{provider,model,size,quality,automatic,concurrency})
 }
 export function textChoice(data:Home,scope:Scope,id?:string):TextChoice{

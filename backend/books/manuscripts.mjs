@@ -1,8 +1,9 @@
+import {sameComposition,validFormat} from '../../shared/bookFormat.ts'
 import {listTrials} from './trials.mjs'
 import { friendly, Notice } from '../errors.ts'
 import { checkedPrompt, manuscript, prepareBook } from '../planning.mjs'
 import { checkReference, imageOptions } from '../provider.mjs'
-import {storyNeedsReview} from '../../shared/storyReview.ts'
+import {storyIssueCount,storyNeedsReview} from '../../shared/storyReview.ts'
 
 const stale=()=>new Notice('书稿已更新或已处理，请从创作任务重新打开。')
 const limit=2
@@ -12,15 +13,17 @@ const active="state IN ('queued','running','ready','failed')"
 
 // 本机快照只保存创作字段。模型凭据不落入书稿、进度摘要、阅读文件。
 function snapshot({text,choice={},target,reference}){
-  const {title='',story,style=0,audience,layout,freedom,prefix,cast}=text
+  const {title='',story,style=0,audience,layout,freedom,prefix,cast,targetPages,pageEnds}=text
   const {provider='',model='',concurrency=1,automatic=true}=choice
   if([title,story,prefix??'',cast??'',provider,model].some(s=>typeof s!=='string')||
     title.length>60||cast?.length>1200||!Number.isInteger(concurrency)||concurrency<0||concurrency>20)
     throw new Notice('请检查书名、角色设定和绘制设置。')
   if(reference!==undefined)checkReference(reference)
-  const input={title,story,style,audience,layout,freedom,prefix,cast}
-  const drawing={provider,model,concurrency,automatic:!!automatic,...imageOptions(choice)}
-  manuscript({...input,size:drawing.size})
+  const input={title,story,style,audience,layout,freedom,prefix,cast,targetPages,pageEnds}
+  const format=validFormat(choice.format)
+  if(choice.format!==undefined&&!format)throw new Notice('请检查绘本用途和成品尺寸。')
+  const drawing={provider,model,concurrency,automatic:!!automatic,...imageOptions(choice),format}
+  manuscript({...input,size:drawing.size,format})
   return {text:input,choice:drawing,target:{textProvider:target.textProvider,textModel:target.textModel,effort:target.effort}}
 }
 
@@ -38,10 +41,11 @@ export class Manuscripts {
   list(){
     return this.db.prepare(`SELECT ${summary},
       json_extract(input,'$.choice.provider') AS provider, json_extract(input,'$.choice.model') AS model,
-      CASE WHEN plan IS NOT NULL THEN COALESCE(json_array_length(plan,'$.book.storyNotes'),1) ELSE 0 END AS storyIssues,
+      json_extract(input,'$.choice.size') AS size, json_extract(input,'$.choice.format') AS spec,
+      CASE WHEN plan IS NULL THEN '[]' ELSE json_extract(plan,'$.book.storyNotes') END AS notes,
       (SELECT COUNT(*) FROM manuscript_trials WHERE manuscript=manuscripts.id AND adopted=1) AS adopted
       FROM manuscripts WHERE ${active} ORDER BY created DESC,rowid DESC`).all()
-      .map(row=>({...row,retrying:this.retrying.get(row.id)}))
+      .map(({notes,spec,...row})=>({...row,...(spec&&{format:JSON.parse(spec)}),storyIssues:storyIssueCount(JSON.parse(notes)),retrying:this.retrying.get(row.id)}))
   }
   open({id}){
     const row=this.db.prepare(`SELECT ${summary},input,plan,reference,error FROM manuscripts WHERE id=? AND ${active}`).get(id)
@@ -91,9 +95,11 @@ export class Manuscripts {
     const previous=revision?this.editable(request).plan:undefined
     const data=snapshot(request)
     const {text,choice,target}=data
-    const input={...text,...target,size:choice.size}
+    const input={...text,...target,size:choice.size,format:choice.format}
     if(rewrite){
-      if(!previous||previous.size!==choice.size||['story','style','audience','cast','prefix','freedom','layout']
+      if(!previous||previous.size!==choice.size||!sameComposition(previous.format,choice.format)||
+        JSON.stringify(previous.input.pageEnds)!==JSON.stringify(text.pageEnds)||
+        ['story','style','audience','cast','prefix','freedom','layout','targetPages']
         .some(k=>(previous.input[k]??'')!==(text[k]??'')))throw stale()
       Object.assign(input,{outline:previous.book.outline,edits:previous.edits})
       prepareBook(input)
@@ -111,7 +117,7 @@ export class Manuscripts {
       .run(id,revision+1,title,Date.now(),JSON.stringify(data),reference??null)
     this.waiting.push({id,provider:job.provider,work:async()=>{
       const result=await job.run(tokens=>this.retrying.set(id,tokens))
-      const plan=rewrite?{...previous,input:text,from,edits:result.edits}:{input:text,size:choice.size,from,book:result}
+      const plan=rewrite?{...previous,input:text,from,edits:result.edits}:{input:text,size:choice.size,format:choice.format,from,book:result}
       this.db.prepare("UPDATE manuscripts SET state='ready',title=?,plan=?,pages=? WHERE id=?")
         .run(text.title.trim()||plan.book.title,JSON.stringify(plan),plan.book.pages.length,id)
     }})

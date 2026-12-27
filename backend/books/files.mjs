@@ -1,19 +1,9 @@
-import { writeFileSync, renameSync, lstatSync, readFileSync, unlinkSync, readdirSync, rmdirSync, mkdirSync, mkdtempSync } from 'node:fs'
+import { renameSync, lstatSync, readFileSync, readdirSync, rmdirSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { save } from '../storage.mjs'
 import { Notice } from '../errors.ts'
 import { renderBook } from '../story.mjs'
 
-function save(path, data) {
-  const tmp = path + '.' + randomUUID() + '.tmp'
-  try {
-    writeFileSync(tmp, data, {mode: 0o600, flag: 'wx'})
-    renameSync(tmp, path)
-  } catch (error) {
-    if (error.code !== 'EEXIST') try { unlinkSync(tmp) } catch {}
-    throw error
-  }
-}
 export function writeStory(dir, source) {
   save(join(dir, 'story.txt'), source)
 }

@@ -4,6 +4,7 @@ import type { createImageClient } from '../provider.mjs'
 import type { DrawingStore } from './store.mjs'
 
 export const drawLimits = { default: 'auto', max: 20, total: 40 } as const
+const batchDelayMs = 3000
 
 export type Page = { num: number; prompt: string; image?: string | null }
 type Download = { first: number; bytes: number }
@@ -16,6 +17,7 @@ type Job = {
   concurrency: number
   total: number
   done: number
+  batch?: { end: number; timer?: ReturnType<typeof setTimeout> }
   pages: Page[]
   active: ActivePage[]
   paused: boolean
@@ -31,6 +33,8 @@ function selectJob(jobs: Iterable<Job>, groups: Map<string, number>) {
   let next: Job | undefined
   for (const job of jobs) {
     if (job.paused || !job.pages.length || job.active.length >= job.concurrency) continue
+    // 同批内按可用名额补位。必须等本批全部落盘并经过间隔后，才放行下一批。
+    if (job.batch && job.done + job.active.length >= job.batch.end) continue
     if ((groups.get(job.provider.id) ?? 0) >= job.provider.limit) continue
     if (!next || job.active.length < next.active.length) next = job
   }
@@ -52,8 +56,14 @@ export class DrawQueue {
   progress(id: string) {
     const job = this.jobs.get(id)
     if (!job) return
-    const { provider, active, paused, pages, concurrency } = job
-    return { id, task: job.task, total: job.total, done: job.done, providerId: provider.id, model: provider.model, active, paused, waiting: pages.length, concurrency }
+    const { provider, active, paused, pages, concurrency, batch } = job
+    return {
+      id, task: job.task, total: job.total, done: job.done, providerId: provider.id, model: provider.model,
+      active, paused, waiting: pages.length, concurrency,
+      batch: batch && {
+        current: Math.ceil(batch.end / drawLimits.max), total: Math.ceil(job.total / drawLimits.max), resting: !!batch.timer,
+      },
+    }
   }
 
   status() {
@@ -74,11 +84,12 @@ export class DrawQueue {
     else close()
   }
 
-  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[]) {
+  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[], automatic = true) {
     this.assertIdle(id)
     if (!pages.length) throw new Notice('没有待画页面。')
     this.jobs.set(id, {
       id, task, provider, concurrency, total: pages.length, done: 0, pages: [...pages], active: [], paused: false, controller: new AbortController(),
+      batch: automatic && pages.length > drawLimits.max ? { end: drawLimits.max } : undefined,
     })
     this.pump()
   }
@@ -96,6 +107,7 @@ export class DrawQueue {
   }
 
   private finish(job: Job) {
+    clearTimeout(job.batch?.timer)
     this.jobs.delete(job.id)
     try {
       this.pages.finish(job.task)
@@ -161,7 +173,18 @@ export class DrawQueue {
       this.pages.fail(task, page.num, friendly(error), error instanceof ImageRejected)
     } finally {
       active.splice(active.indexOf(progress), 1)
-      if (!active.length && (job.paused || !job.pages.length)) this.finish(job)
+      if (!active.length) {
+        const { batch } = job
+        if (job.paused || !job.pages.length) this.finish(job)
+        else if (batch && job.done === batch.end) {
+          batch.timer = setTimeout(() => {
+            if (job.paused || this.jobs.get(id) !== job) return
+            batch.timer = undefined
+            batch.end = Math.min(job.total, batch.end + drawLimits.max)
+            this.pump()
+          }, batchDelayMs)
+        }
+      }
       this.pump()
     }
   }

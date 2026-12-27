@@ -20,6 +20,7 @@ export function rememberPage(storyId:string,id:string,page:number){
 export function forgetEdition(storyId:string,id:string){
   try{
     localStorage.removeItem(pageKey(id))
+    localStorage.removeItem('reading-position:'+id)
     if(lastEdition(storyId)===id)localStorage.removeItem(editionKey(storyId))
   }catch{}
 }

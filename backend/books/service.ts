@@ -1,3 +1,4 @@
+import {validFormat,type BookFormat} from '../../shared/bookFormat.ts'
 import { Notice } from '../errors.ts'
 import {verifiedTrials} from './trials.mjs'
 import { styles } from '../story.mjs'
@@ -12,8 +13,11 @@ import type { ProviderRegistry } from '../models/registry.ts'
 type Drawing = { provider: string; model: string; concurrency: number; automatic?:boolean; size?:string; quality?:string; origin?:string }
 type NewBook = Partial<Drawing> & {
   title?: string
+  format?:BookFormat
   reference?:string
   story: string
+  targetPages?:number
+  pageEnds?:number[]
   style?: number
   audience?: number
   prefix?: string
@@ -123,7 +127,9 @@ export class BookService {
       const saved=this.library.savedManuscript(input.manuscript,input)
       if(saved)return {id:saved}
     }
-    const book = prepareBook(input)
+    const format=validFormat(input.format)
+    if(input.format!==undefined&&!format)throw new Notice('请检查绘本用途和成品尺寸。')
+    const book = {...prepareBook(input),format}
     if(input.reference!==undefined)checkReference(input.reference)
     if (input.draw === true && input.count !== book.pages.length) {
       throw new Notice('页数已变化，请重新预览。')
@@ -134,7 +140,7 @@ export class BookService {
     if(drawing?.automatic&&pending.length)drawing.concurrency=Math.min(drawing.concurrency,pending.length)
     const provider = input.draw === true && drawing && pending.length ? this.providers.image(drawing.provider, drawing.model) : undefined
     const { id, task } = this.library.create(book, drawing, !!provider,input.reference,undefined,input.manuscript,accepted)
-    if (task && provider && drawing) this.queue.start(id, task, {...provider,...imageOptions(drawing),reference:input.reference}, drawing.concurrency, pending)
+    if (task && provider && drawing) this.queue.start(id, task, {...provider,...imageOptions(drawing),reference:input.reference}, drawing.concurrency, pending, drawing.automatic)
     return { id }
   }
 
@@ -183,7 +189,7 @@ export class BookService {
     if(input.useReference&&!reference)throw new Notice('缺少角色参考图，请刷新绘本。')
     const concurrency=drawing.automatic?Math.min(drawLimits.max,pending.length):drawing.concurrency
     const task = tasks.begin(id, {...drawing,concurrency}, pending)
-    this.queue.start(id, task, {...provider,...imageOptions(drawing),reference}, concurrency, pending)
+    this.queue.start(id, task, {...provider,...imageOptions(drawing),reference}, concurrency, pending, drawing.automatic)
   }
 
   keep({ id, page, reviewJob }: DrawInput) {

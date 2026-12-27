@@ -18,7 +18,7 @@ export function BatchDelete({books,ids,select,close,refresh}:Props){
       content:<>
         <p>只删除勾选的版本及其历次配图。应用内无法恢复。</p>
         <ul className="deletion-list">{chosen.map(b=><li key={b.id}>
-          《{b.title}》 {shelfPurpose(b.size).name} · {b.style.split('，')[0]} · {b.total} 页
+          《{b.title}》 {shelfPurpose(b.size,b.format).label} · {b.style.split('，')[0]} · {b.total} 页
         </li>)}</ul>
       </>,
       okText:'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},autoFocusButton:'cancel'

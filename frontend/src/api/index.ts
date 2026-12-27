@@ -1,16 +1,20 @@
+import type {BookFormat} from '../../../shared/bookFormat.ts'
 import type {StoryNote} from '../../../shared/storyReview.ts'
+import type {Pagination} from '../../../shared/pagination.ts'
 
 export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; planTokens?:number; issue?:string; needsKey:boolean}
-export type Drawing={provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
+export type Drawing={format?:BookFormat;provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
 export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
-export type Manuscript=Art & {title:string; story:string; style:number; cast?:string}
-export type ChatMessage={role:'user'|'assistant';content:string;title?:string}
+export type Manuscript=Art & Pagination & {title:string; story:string; style:number; cast?:string}
+export type StorySource={url:string;title:string}
+export type ChatMessage={role:'user'|'assistant';content:string;title?:string;sources?:StorySource[];searched?:boolean;sourceIndex?:number}
 export type Chat={id:string;provider:string;model:string;updated:number;messages:ChatMessage[]}
-export type ChatHistory={days:string[];day:string;sessions:{id:string;title:string;updated:number}[];active?:Chat}
-export type ChatResult={text:string;title?:string;history?:ChatHistory;unsaved?:boolean}
+export type ChatSession={id:string;title:string;updated:number;revision:number}
+export type ChatHistory={days:string[];day:string;sessions:ChatSession[];active?:Chat}
+export type ChatResult={text:string;title?:string;sources?:StorySource[];searched?:boolean;history?:ChatHistory;unsaved?:boolean}
 export type Edit={num:number;text:string;prompt:string}
 export type Page={num:number;layout:string; text:string; prompt:string; image?:string; error?:string; model?:string}
-export type Book={id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
+export type Book={format?:BookFormat;id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
 export type Preview=Pick<Book,'title'|'style'|'cast'|'pages'>&{
   storyNotes?:StoryNote[]
   outline:{title:string;cast:string;pages:{end:number;prompt:string}[]}
@@ -23,13 +27,15 @@ type Task=Drawing & {
 type Review={num:number; job:number; started:number; provider:string; model:string; error:string}
 export type Edition=Pick<Book,'id'|'style'> & {total:number; ready:number}
 export type Entry=Edition & {
+  format?:BookFormat
   storyId:string; title:string; cover?:string; size?:string; layout?:string; audience?:number; provider?:string; model?:string; created:string
   taskState:TaskState|null; reviewCount:number; exportPending:number; errors:number
 }
 export type Transfer={started:number; bytes?:number}
-export type Job={id:string;total:number;done:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number}
+export type Job={id:string;total:number;done:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number;
+  batch?:{current:number;total:number;resting:boolean}}
 export type Progress={jobs:Job[]; tests:(Transfer&{providerId:string;model:string})[]}
-export type ManuscriptTask={id:string;revision:number;provider?:string;model?:string;storyIssues?:number;adopted?:number;retrying?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
+export type ManuscriptTask={format?:BookFormat;size?:string;id:string;revision:number;provider?:string;model?:string;storyIssues?:number;adopted?:number;retrying?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
 export type Home=Progress & {
   manuscripts:ManuscriptTask[]
   shelf:Entry[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]

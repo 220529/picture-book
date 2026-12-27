@@ -1,10 +1,12 @@
 import {useState,type ReactNode} from 'react'
 import {Alert,App,Button,ConfigProvider,Dropdown,Modal,Select,Space} from 'antd'
-import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined} from '@ant-design/icons'
+import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined} from '@ant-design/icons'
 import {api,reason,type Detail,type Home} from '../api'
 import {TextControls,StyleSelect} from '../shared/Controls'
 import {UsageInfo} from '../shared/UsageInfo'
-import {textChoice,rememberText} from '../shared/catalog'
+import {textChoice,rememberText,newDrawing} from '../shared/catalog'
+import {draft,rememberDraft} from './draft'
+import {frameFor} from '../../../shared/bookFormat'
 import {forgetEdition} from '../shared/reading'
 import {editionOptions} from '../shared/options'
 
@@ -24,6 +26,21 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
   const multiple=editions.length>1
   const blocked=busy||working||!!detail.progress||detail.task?.finished===null
   const textGroup=data.textProviders.find(g=>g.id===choice.textProvider&&!g.issue&&!g.needsKey)
+  async function repaginate(){
+    if((draft.text.story||draft.text.title)&&!await modal.confirm({
+      title:'替换制作页尚未提交的草稿？',content:'将《'+book.title+'》的全文复制到制作页。书架中的绘本和已提交的书稿都会保留。',
+      okText:'复制全文',cancelText:'取消'
+    }))return
+    delete draft.original
+    draft.text={title:book.title,story:book.pages.map(p=>p.text).join(''),audience:book.audience,
+      cast:book.cast,layout:book.layout,style:Math.max(0,data.styles.indexOf(book.style))}
+    const choice=newDrawing(data,detail.drawing)
+    draft.choice=book.format?{...choice,format:book.format,size:detail.drawing?.size??frameFor(book.format)}:choice
+    delete draft.submission
+    delete draft.plan
+    rememberDraft()
+    location.hash='new'
+  }
   async function remove(all:boolean){
     const ids=all?editions.map(e=>e.id):[book.id]
     if(!await modal.confirm({
@@ -63,11 +80,16 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         {controls}
         <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show(true)}}>换画风做新版</Button>
         <Dropdown trigger={['click']} disabled={blocked} menu={{items:[
+          {key:'copy',label:'复制全文重新分镜',icon:<CopyOutlined/>},
           {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined/>},
           {type:'divider'},
           {key:'remove',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined/>},
           ...(multiple?[{key:'all',label:'删除全部版本',danger:true,icon:<DeleteOutlined/>}]:[])
-        ],onClick:({key})=>key==='redraw'?redraw():void remove(key==='all')}}>
+        ],onClick:({key})=>{
+          if(key==='copy')void repaginate()
+          else if(key==='redraw')redraw()
+          else if(key==='remove'||key==='all')void remove(key==='all')
+        }}}>
           <Button disabled={blocked} aria-label="管理绘本" icon={<MoreOutlined/>}>更多</Button>
         </Dropdown>
       </Space>

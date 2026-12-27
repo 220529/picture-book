@@ -1,110 +1,257 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {Alert,App,Button,Checkbox,Input,Modal,Progress,Segmented,Select} from 'antd'
+import {Alert,App,Button,Checkbox,Collapse,ConfigProvider,Input,Modal,Popover,Progress,Segmented,Select,Space} from 'antd'
 import {DownloadOutlined} from '@ant-design/icons'
 import {api,reason,type Book,type Detail} from '../api'
 import {Field} from '../shared/Controls'
-import {download,exportStory,renderSheet,sheets,type Format,type Typesetting} from './storyCards'
+import {FormatFields} from '../shared/FormatFields'
+import {PositionFields} from '../shared/PositionFields'
+import {capabilities,formatFromSize,formats,kinds,names,sizeLabel,type BookFormat} from '../../../shared/bookFormat'
+import {useTypography} from '../shared/useTypography'
+import {faceOptions,typefaces,outputSizes,type Typeface} from '../../../shared/typography'
+import {positionsFor} from '../../../shared/placement'
+import {download,exportStory} from './storyArchive'
+import {renderSheet} from './sheetRenderer'
+import {sheets,sheetLabel,pageTotal,type Typesetting,type Layout,type Sheet} from './storyCards'
+import {layouts} from '../shared/artPreferences'
 
-const changed=(book:Book)=>JSON.stringify([book.title,...book.pages.map(p=>[p.num,p.text,p.image])])
+const changed=(book:Book)=>JSON.stringify([book.title,book.layout,book.format,...book.pages.map(p=>[p.num,p.text,p.image])])
+const sheetId=(s:Sheet)=>s.cover?-1:s.front?-2:s.extra!==undefined?-3-s.extra:s.index
 export function StoryExport({book,disabled,size}:{book:Book;disabled:boolean;size?:string}){
+  const [snapshot,select]=useState<Book>()
+  return <>
+    <Button icon={<DownloadOutlined/>} disabled={disabled} onClick={()=>select(book)}>导出绘本</Button>
+    {snapshot&&<ExportModal book={snapshot} disabled={disabled} initial={snapshot.format??formatFromSize(size)??formats.screen}
+      close={()=>select(undefined)}/>}
+  </>
+}
+
+function ExportModal({book,disabled,initial,close}:{book:Book;disabled:boolean;initial:BookFormat;close:()=>void}){
   const {message}=App.useApp()
-  const [opened,open]=useState(false)
-  const portrait=size==='1024x1536'||size==='1152x2048'
-  const [height,resize]=useState<Format>(portrait?1920:1440)
-  const [layout,setLayout]=useState<Typesetting>({floating:book.layout==='float',fill:portrait,positions:{}})
-  const [spots,setSpots]=useState<number>()
-  const [cover,pick]=useState(0)
-  const [index,move]=useState(0)
+  const [choices,remember]=useState({...formats,[initial.kind]:initial})
+  const [typography,setTypography]=useTypography('output')
+  const [options,setLayout]=useState<Typesetting>(()=>({format:initial,cover:0,title:book.title,mode:'book',scale:1,
+    positions:positionsFor(book.id),fill:false}))
+  const layout=useMemo(()=>({...options,...typography}),[options,typography])
+  // 用原书页定位，切换排版、尺寸和分张方式时可以比较同一幅画。
+  const [anchor,locate]=useState({page:0,part:0})
   const [title,setTitle]=useState('《'+book.title+'》')
-  const [intro,describe]=useState(()=>{
-    const first=book.pages.map(p=>p.text).join('').trim().match(/^.{1,90}?[。？！…!?][”’」』]?/u)?.[0]
-    return [first,'一起翻开这本故事书，猜猜接下来会发生什么。'].filter(Boolean).join('\n')
-  })
+  const [intro,describe]=useState(()=>book.pages.map(p=>p.text).join('').trim().match(/^.{1,90}?[。？！…!?][”’」』]?/u)?.[0]??'')
   const [tags,tag]=useState('#亲子共读 #儿童绘本')
-  const [originals,include]=useState(false)
+  const [originals,include]=useState(capabilities(initial).print)
+  const [encoding,support]=useState<boolean>()
+  const [duration,time]=useState(5)
+  const abort=useRef<AbortController>(undefined)
   const [step,advance]=useState<number>()
   const [error,fail]=useState('')
+  const [info,report]=useState<{source?:string;ppi?:number;sounds?:string;mismatch?:boolean}>()
+  const [correction,correct]=useState<string>()
+  const [notice,notify]=useState('')
+  const [guides,toggle]=useState(true)
   const preview=useRef<HTMLDivElement>(null)
-  const [snapshot,select]=useState(book)
-  const cards=useMemo(()=>opened?sheets(snapshot,cover):[],[opened,snapshot,cover])
-  const busy=step!==undefined
-  const count=cards.length+(originals?snapshot.pages.length:0)
+  const {format:f,mode,fill,scale,positions,cover}=layout
+  const {print,video,post:mobilePost,social,split}=capabilities(f)
+  const seconds=video&&encoding?duration:0
   useEffect(()=>{
-    if(!opened)return
+    if(video&&encoding===undefined)import('./storyVideo').then(m=>m.videoSupported(f)).then(support).catch(()=>support(false))
+  },[video,encoding,f])
+  useEffect(()=>()=>abort.current?.abort(),[])
+  const art=mode==='only'
+  const {cards,problem}=useMemo(()=>{
+    try{return {cards:sheets(book,layout),problem:''}}
+    catch(e){return {cards:[],problem:reason(e)}}
+  },[book,layout])
+  const busy=step!==undefined
+  const count=cards.length+(originals?book.pages.length:0)
+  const matches=cards.flatMap((s,i)=>sheetId(s)===anchor.page?[i]:[])
+  const current=matches[Math.min(anchor.part,matches.length-1)]??0
+  const sheet=cards[current]
+  const page=sheet&&!sheet.cover?book.pages[sheet.index].num:0
+  function move(index:number){
+    const target=cards[index]
+    if(!target)return
+    const part=index-cards.findIndex(s=>sheetId(s)===sheetId(target))
+    locate({page:sheetId(target),part})
+  }
+  function update(patch:Partial<Typesetting>){
+    setLayout({...layout,...patch})
+    if(patch.cover!==undefined||patch.title!==undefined||patch.subtitle!==undefined)locate({page:-1,part:0})
+    else if(patch.titlePage)locate({page:-2,part:0})
+    else if(anchor.page<0&&(patch.mode||patch.scale||patch.format||patch.ruby||patch.titlePage===false))locate({page:0,part:0})
+    notify('')
+  }
+  function changeFormat(format:BookFormat){
+    remember({...choices,[format.kind]:format})
+    update({format,fill:format.kind===f.kind&&fill})
+  }
+  useEffect(()=>{
     let stale=false
     fail('')
+    report(undefined)
     preview.current?.replaceChildren()
-    setSpots(undefined)
-    renderSheet(snapshot,cards,index,height,layout).then(a=>{
-      if(stale)return
-      if(a.dataset.positions!==undefined)setSpots(Number(a.dataset.positions))
-      a.setAttribute('aria-label',cards[index].lines.join(''))
+    if(sheet)renderSheet(book,sheet,layout).then(a=>{
+      if(stale){a.width=0;return}
+      report({source:a.dataset.source,ppi:Number(a.dataset.ppi)||undefined,sounds:a.dataset.sounds,mismatch:!!a.dataset.mismatch})
+      a.setAttribute('aria-label',sheet.lines.join('')||'第 '+page+' 页插画')
       preview.current?.replaceChildren(a)
     }).catch(e=>{if(!stale)fail(reason(e))})
     return ()=>{stale=true}
-  },[opened,snapshot,cards,index,height,layout])
+  },[book,sheet,layout,page])
   async function save(){
-    if(busy||disabled)return
+    if(busy||disabled||problem||!info)return
+    const task=new AbortController()
+    abort.current=task
     advance(0)
     fail('')
+    notify('')
     try{
       const verify=async()=>{
-        const fresh=await api<Detail>('book/'+snapshot.id)
-        if(fresh.progress||fresh.task?.finished===null||fresh.reviews.length||changed(fresh.book)!==changed(snapshot))
+        const fresh=await api<Detail>('book/'+book.id)
+        if(fresh.progress||fresh.task?.finished===null||fresh.reviews.length||changed(fresh.book)!==changed(book))
           throw Error('绘本内容或任务状态已变化，请刷新详情再导出。')
       }
       await verify()
-      const post=[title.trim(),intro.trim(),tags.trim(),'发布时请主动声明 AI 生成内容，并核对配乐的使用范围。'].join('\r\n\r\n')
-      const file=await exportStory(snapshot,cards,height,post,originals,advance,layout)
+      const post=social?[title.trim(),intro.trim(),tags.trim(),'发布时请主动声明 AI 生成内容，并核对配乐的使用范围。'].filter(Boolean).join('\r\n\r\n'):''
+      task.signal.throwIfAborted()
+      const {file,low,videoFailed}=await exportStory(book,cards,layout,{post,originals,seconds,signal:task.signal,onStep:advance})
       await verify()
-      download(file,snapshot.title+'-'+snapshot.style.split('，')[0]+'-'+height+(originals?'-素材包':'-手机图文')+'.zip')
-      message.success('已发起下载。解压后按图片编号顺序发布。')
-    }catch(e){fail(reason(e))}finally{advance(undefined)}
+      task.signal.throwIfAborted()
+      download(file,[book.title,book.style.split('，')[0],names[f.kind],sizeLabel(f).replaceAll(' ',''),art?'纯插画':'图文'].join('-')+'.zip')
+      if(videoFailed)notify('本次视频编码失败，已保留逐页图片和发布文案，可导入剪映。')
+      else if(low)notify('已下载，其中 '+low+' 张原图低于 300 PPI，详见 specs.txt。交印前请与厂家确认。')
+      else message.success({key:'book-export',content:'已发起下载。解压后可查看成品和规格说明。',duration:2})
+    }catch(e){
+      if(!task.signal.aborted)fail(reason(e))
+    }finally{advance(undefined);abort.current=undefined}
   }
-  return <>
-    <Button icon={<DownloadOutlined/>} disabled={disabled} onClick={()=>{select(book);move(0);open(true)}}>导出手机图文</Button>
-    {opened&&<Modal open width={790} title={'导出手机图文 · '+snapshot.title} onCancel={()=>open(false)}
-      closable={!busy} mask={{closable:false}} keyboard={!busy} cancelButtonProps={{disabled:busy}} cancelText="关闭"
-      okText="下载 ZIP" confirmLoading={busy} okButtonProps={{disabled:disabled||!title.trim()}} onOk={save}>
+  const styles:Record<Layout,string>={book:'随书排版',float:'全图浮字',below:'图上文下',only:'纯插画'}
+  const bleedX=(f.bleed??0)/(f.width*(sheet?.spread?2:1)+2*(f.bleed??0))*100
+  const bleedY=(f.bleed??0)/(f.height+2*(f.bleed??0))*100
+  const extras=layout.extras??[]
+  const syllables=correction?.trim().split(/\s+/).filter(Boolean)??[]
+  const expected=info?.sounds?.split(' ').length
+  function updateExtra(i:number,changes:Partial<(typeof extras)[number]>){
+    update({extras:extras.map((e,j)=>j===i?{...e,...changes}:e)})
+    locate({page:-3-i,part:0})
+  }
+  return <Modal open width={940} title={'导出绘本 · '+book.title} onCancel={()=>busy?abort.current?.abort():close()} className="export-modal"
+    closable={!busy} mask={{closable:false}} keyboard={!busy} cancelText={busy?"停止导出":"关闭"}
+    footer={buttons=><>
+      {busy&&<Progress percent={Math.floor(step*100/count)}/>}
+      {(problem||error)&&<Alert type="error" showIcon title={problem||error}/>}
+      {notice&&<Alert type="warning" showIcon title={notice}/>}
+      {buttons}
+    </>}
+    okText="下载 ZIP" confirmLoading={busy} okButtonProps={{disabled:disabled||video&&encoding===undefined||!!problem||!info||!art&&!layout.title.trim()}} onOk={save}>
+    <ConfigProvider componentDisabled={busy}>
       <div className="story-export">
-        <div>
-          <div className="sheet-preview" ref={preview}/>
-          {layout.floating&&spots===0&&<div className="hint">这张图留白不足，正文已移到图下。</div>}
-          {layout.floating&&spots!==undefined&&spots>1&&<Button type="link" disabled={busy}
-            onClick={()=>setLayout({...layout,positions:{...layout.positions,[index]:((layout.positions[index]??0)+1)%spots}})}>
-            换个文字位置</Button>}
-          <div className="row group-actions">
-            <Button disabled={index===0||busy} onClick={()=>move(index-1)}>上一张</Button>
-            <strong>{index?index+' / '+(cards.length-1):'封面'}</strong>
-            <Button disabled={index>=cards.length-1||busy} onClick={()=>move(index+1)}>下一张</Button>
+        <div className="export-preview">
+          <div className="sheet-preview">
+            <div style={{position:'relative',lineHeight:0}}>
+              <div ref={preview}/>
+              {print&&guides&&info&&!!f.bleed&&<div className="trim-guide" style={{inset:bleedY+'% '+bleedX+'%'}}/>}
+              {sheet?.spread&&info&&guides&&<div className="fold-guide"/>}
+            </div>
+            {!info&&<span className="hint">{problem?'请检查成品设置':error?'无法预览':'正在排版…'}</span>}
           </div>
+          <div className="row group-actions">
+            <Button disabled={!current||busy} onClick={()=>move(current-1)}>上一张</Button>
+            <strong>{sheet&&sheetLabel(sheet)}{sheet&&' · '+(current+1)+' / '+cards.length}</strong>
+            <Button disabled={current>=cards.length-1||busy} onClick={()=>move(current+1)}>下一张</Button>
+          </div>
+          <Space wrap size={[8,6]}>
+            {sheet?.mode==='float'&&!sheet.front&&sheet.extra===undefined&&<Popover trigger="click" placement="top"
+              content={<PositionFields manualOnly={sheet.spread||sheet.ruby||sheet.cover} value={positions} page={page} onChange={positions=>update({positions})}/>}>
+              <Button size="small">浮字位置</Button>
+            </Popover>}
+            {sheet?.spread&&!art&&<Segmented<'left'|'right'> aria-label="本幅文字位置"  size="small" value={layout.sides?.[page]??(page%2?'left':'right')}
+              options={[{label:'左页',value:'left'},{label:'右页',value:'right'}]} onChange={v=>update({sides:{...layout.sides,[page]:v}})}/>}
+            {(sheet?.spread||print&&!!f.bleed)&&<Checkbox checked={guides} onChange={e=>toggle(e.target.checked)}>{sheet?.spread?'显示分界线':'预览裁切线'}</Checkbox>}
+            {info?.sounds&&<Button size="small" onClick={()=>correct(info.sounds)}>校对拼音</Button>}
+            {info?.source&&<span className="hint">原图 {info.source} px{print&&' · 约 '+info.ppi+' PPI'}</span>}
+          </Space>
+          {correction!==undefined&&<Modal open title={'校对拼音 · 第 '+page+' 幅'} onCancel={()=>correct(undefined)}
+            okText="应用到本页" okButtonProps={{disabled:syllables.length!==expected}} onOk={()=>{
+              update({annotations:{...layout.annotations,[page]:syllables.join(' ')}})
+              correct(undefined)
+            }}>
+            <p>{book.pages[sheet.index].text}</p>
+            <Input.TextArea aria-label="本页拼音" autoSize={{minRows:3,maxRows:8}} value={correction} onChange={e=>correct(e.target.value)}/>
+            <p className="hint">每个汉字对应一个音节，用空格分隔。已填 {syllables.length} / {expected} 个，标点不用填写。</p>
+          </Modal>}
+          {!!cards.length&&<p className="hint">{print?'内页 PDF 共 '+pageTotal(cards)+' 页'+(art?'':'，封面另存'):'共 '+(pageTotal(cards)+(art?0:1))+' 张图片'}
+            {f.spread&&'，另附 '+book.pages.length+' 张完整跨页图。'}</p>}
+          {info?.ppi&&info.ppi<300?<Alert type="warning" showIcon title="本页原图低于 300 PPI，放大无法增加细节。"/>:null}
+          {info?.mismatch&&<Alert type="warning" showIcon title="原图和跨页比例相差较大" description="跨页会共用一幅画。建议在分镜前选「两页一图」，让插画按展开的尺寸构图，主体避开中线。"/>}
+          {print&&<p className="hint">RGB 单页图像 PDF。封面仅供打样，整封、书脊与颜色请按厂家模板确认。</p>}
         </div>
         <div>
-          <Field label="成品尺寸" hint={'1080 × '+height+' 像素 · '+cards.length+' 张（含封面）'}>
-            <Segmented disabled={busy} value={height} options={[{label:'图文 3∶4',value:1440},{label:'全屏 9∶16',value:1920}]}
-              onChange={v=>{resize(v as Format);setLayout({...layout,positions:{}})}}/>
+          <Field label="成品用途" hint={print?undefined:sizeLabel(f)+(video?' · 9∶16 竖屏':mobilePost?' · 3∶4 图文':'')}>
+            <Segmented className="format-options" block aria-label="成品用途" value={f.kind} options={kinds.map(value=>({value,label:names[value]}))}
+              onChange={v=>changeFormat(choices[v])}/>
+            <FormatFields value={f} onChange={changeFormat}/>
+            {print&&<Space wrap style={{marginTop:8}}>
+              {f.spread?<span className="hint">{art?'首张空白，跨页从第 2 页开始':'含 1 页扉页，跨页从第 2 页开始'}</span>:
+                !art&&<Checkbox checked={layout.titlePage??false} onChange={e=>update({titlePage:e.target.checked})}>添加扉页</Checkbox>}
+              {!art&&<Checkbox checked={layout.folios??false} onChange={e=>update({folios:e.target.checked})}>标注页码</Checkbox>}
+            </Space>}
           </Field>
-          <Field label="图文排版">
-            <Segmented disabled={busy} value={layout.floating?'float':'below'}
-              options={[{label:'全图浮字',value:'float'},{label:'图上文下',value:'below'}]}
-              onChange={value=>setLayout({...layout,floating:value==='float'})}/>
+          {video&&(encoding?<Field label="无声视频" hint={duration?'每张停留 '+duration+' 秒，共 '+duration*cards.length+' 秒，可在剪映中配音。':'仅打包图片、正文和发布文案。'}>
+            <Segmented aria-label="视频时长" value={duration} onChange={time} options={[{label:'仅图片',value:0},...[3,5,8].map(value=>({value,label:value+' 秒 / 张'}))]}/>
+          </Field>:<p className="hint">{encoding===undefined?'正在检查本机视频编码支持…':'浏览器无法编码 MP4，仍可导出逐页图片和文案。'}</p>)}
+          <Field label="图文排版" hint={art?'导出无字成品，不加封面。':(mode==='book'?'本书为「'+layouts[book.layout]+'」。':'')+'调整只用于本次导出。'}>
+            <Segmented<Layout> block aria-label="导出排版" value={mode}
+              options={(Object.keys(styles) as Layout[]).map(value=>({value,label:styles[value]}))}
+              onChange={mode=>update({mode})}/>
           </Field>
-          {layout.floating&&<Field label="画面范围" hint={layout.fill?'画幅不同时会居中裁切，请逐张检查主体。':'按原比例保留整幅画，空余处用柔化的背景填满。'}>
-            <Segmented disabled={busy} value={layout.fill?'fill':'fit'}
-              options={[{label:'铺满画面',value:'fill'},{label:'完整原图',value:'fit'}]}
-              onChange={value=>setLayout({...layout,fill:value==='fill',positions:{}})}/>
-          </Field>}
-          <Field label="封面插图"><Select disabled={busy} value={cover} onChange={v=>{pick(v);move(0);setLayout({...layout,positions:{...layout.positions,0:0}})}} options={
-            snapshot.pages.map((p,i)=>({value:i,label:'第 '+p.num+' 页'}))}/></Field>
-          <Field label="发布标题"><Input disabled={busy} value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></Field>
-          <Field label="描述"><Input.TextArea rows={3} disabled={busy} value={intro} maxLength={1000} onChange={e=>describe(e.target.value)}/></Field>
-          <Field label="话题"><Input disabled={busy} value={tags} onChange={e=>tag(e.target.value)}/></Field>
-          <Checkbox disabled={busy} checked={originals} onChange={e=>include(e.target.checked)}>另附当前版无字原图和故事正文</Checkbox>
-          <p className="hint">留白不足时文字移到图下，长段会分张。按序上传 images 里的图片，文案见 post.txt。可在抖音另选配乐，请使用平台的 AI 内容声明。</p>
+          <Field label="画面范围" hint={fill?'居中裁切，请检查人物和关键道具是否完整。':print?'保留完整插画，空余处用纸色填充。':'保留完整插画，空余处用柔化的背景填满。'}>
+            <Segmented value={fill?'fill':'fit'} options={[{label:'完整插画',value:'fit'},{label:'铺满画面',value:'fill'}]}
+              onChange={value=>update({fill:value==='fill'})}/>
+          </Field>
+          {!art&&<>
+            <Field label="正文样式" hint="记住导出字体和字号，使用本机可用字体。长文可换图上文下。">
+              <Segmented<Typeface> aria-label="导出字体" value={layout.face??'song'} style={{marginBottom:8}}
+                options={faceOptions.map(o=>({...o,label:<span style={{fontFamily:typefaces[o.value].family}}>{o.label}</span>}))}
+                onChange={face=>setTypography({...typography,face})}/>
+              <br/>
+              <Space wrap>
+                <Segmented aria-label="导出字号" value={scale} options={outputSizes}
+                  onChange={scale=>setTypography({...typography,scale})}/>
+                {split&&!layout.ruby&&<Checkbox checked={layout.splitText??video} onChange={e=>update({splitText:e.target.checked})}>长文分张</Checkbox>}
+                <Checkbox checked={layout.ruby??false} onChange={e=>update({ruby:e.target.checked})}>正文注音</Checkbox>
+              </Space>
+              {layout.ruby&&<p className="hint">请校对多音字。气泡和画内留白的正文会排到图下。</p>}
+            </Field>
+            <Field label="封面">
+              <Space.Compact block>
+                <Input aria-label="封面标题" value={layout.title} maxLength={60} placeholder="封面标题"
+                  onChange={e=>update({title:e.target.value})}/>
+                <Select aria-label="封面插图" style={{minWidth:125}} value={cover}
+                  onChange={cover=>update({cover})} options={book.pages.map((p,i)=>({value:i,label:'用第 '+p.num+' 页'}))}/>
+              </Space.Compact>
+              <Input aria-label="封面副标题" style={{marginTop:6}} value={layout.subtitle} maxLength={40} placeholder="副标题或署名（选填）"
+                onChange={e=>update({subtitle:e.target.value})}/>
+            </Field>
+            <Collapse size="small" items={[{key:'extra',label:'附加页（选填）',children:<>
+              <p className="hint">在正文后另加寄语、问题或其他内容，使用书中已有插画。留空不导出。</p>
+              {extras.map((e,i)=><Field key={i} label={'附页 '+(i+1)} action={<Space>
+                <Select size="small" aria-label={'附页'+(i+1)+'插图'} value={e.index} onChange={index=>updateExtra(i,{index})}
+                  options={book.pages.map((p,j)=>({value:j,label:'插画 '+p.num}))}/>
+                <Button size="small" type="text" danger onClick={()=>{update({extras:extras.filter((_,j)=>j!==i)});locate({page:0,part:0})}}>移除</Button>
+              </Space>}>
+                <Input.TextArea aria-label={'附页'+(i+1)+'文字'} autoSize={{minRows:2,maxRows:6}} value={e.text} onChange={event=>updateExtra(i,{text:event.target.value})}/>
+              </Field>)}
+              <Button size="small" onClick={()=>update({extras:[...extras,{index:book.pages.length-1,text:''}]})}>添加一页</Button>
+            </>} ]}/>
+          </>}
+          {social&&<Collapse size="small" items={[{key:'post',label:'发布文案',children:<>
+            <Field label="发布标题"><Input value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></Field>
+            <Field label="描述"><Input.TextArea rows={3} value={intro} maxLength={1000} onChange={e=>describe(e.target.value)}/></Field>
+            <Field label="话题"><Input value={tags} onChange={e=>tag(e.target.value)}/></Field>
+          </>} ]}/>}
+          <Checkbox checked={originals} onChange={e=>include(e.target.checked)}>另附未裁切的无字原图</Checkbox>
+          <p className="hint">包含{seconds>0?'无声 MP4、':''}逐页 JPG、可编辑正文、尺寸清单{print?'、内页 PDF'+(art?'':' 和封面样张'):video?'':' 和整本 PDF'}{social?'、发布文案':''}{split&&!layout.ruby&&!art&&(layout.splitText??video)?'。长段落可能拆成多张':''}。</p>
         </div>
       </div>
-      {busy&&<Progress percent={Math.floor(step*100/count)}/>}
-      {error&&<Alert type="error" title={error}/>}
-    </Modal>}
-  </>
+    </ConfigProvider>
+  </Modal>
 }

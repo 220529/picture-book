@@ -33,7 +33,7 @@ export function decodeImage(doc) {
 
 export function imageOptions(input){
   const {size,quality}=input
-  if(size!==undefined&&!['auto','1024x640','1536x1024','1024x1024','1024x1536','1152x2048','1536x864'].includes(size))
+  if(size!==undefined&&!['auto','1024x640','1536x1024','1024x1024','1024x1536','1152x1536','1152x2048','1536x864'].includes(size))
     throw new Notice('请选择可用的图片尺寸。')
   if(quality!==undefined&&!['auto','low','medium','high','1K','2K','4K'].includes(quality))
     throw new Notice('请选择可用的画质。')
@@ -72,7 +72,7 @@ async function requestImage(input, generate, download, controller, connect, pars
         const {format,data}=checkReference(input.reference)
         parts.push({inlineData:{mimeType:'image/'+format,data:data.toString('base64')}})
       }
-      const ratio={'1536x1024':'3:2','1024x1024':'1:1','1024x1536':'2:3','1152x2048':'9:16','1536x864':'16:9'}[size]
+      const ratio={'1536x1024':'3:2','1024x1024':'1:1','1024x1536':'2:3','1152x1536':'3:4','1152x2048':'9:16','1536x864':'16:9'}[size]
       const imageConfig={...(ratio&&{aspectRatio:ratio}),...(/^[124]K$/.test(quality)&&{imageSize:quality})}
       payload=JSON.stringify({contents:[{parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig}})
     }else{

@@ -1,7 +1,8 @@
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {mkdirSync,lstatSync,readdirSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
 import {Notice} from '../errors.ts'
+import {restoreReply} from './replies.ts'
 
 const datePattern=/^\d{4}-\d{2}-\d{2}$/
 const localDay=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')
@@ -13,7 +14,14 @@ function validChat(chat) {
     typeof chat.provider==='string' && typeof chat.model==='string' && Number.isSafeInteger(chat.updated) &&
     Array.isArray(chat.messages) && chat.messages.length>0 && chat.messages.length%2===0 &&
     chat.messages.every((m,i)=>m?.role===(i%2?'assistant':'user') && typeof m.content==='string' &&
-      (m.title===undefined||typeof m.title==='string'))
+      (m.title===undefined||typeof m.title==='string')&&
+      (m.sourceIndex===undefined||m.role==='assistant'&&Number.isSafeInteger(m.sourceIndex)&&
+        m.sourceIndex>=0&&m.sourceIndex<i&&m.sourceIndex%2===1&&!!chat.messages[m.sourceIndex]?.title)&&
+      (m.searched===undefined||typeof m.searched==='boolean')&&
+      (m.sources===undefined||Array.isArray(m.sources)&&m.sources.length<=8&&m.sources.every(source=>{
+        try{return typeof source?.title==='string'&&source.title.length<=200&&new URL(source.url).protocol==='https:'}
+        catch{return false}
+      })))
 }
 
 // 按首次发送时的本机日期归档，跨天续聊仍写原会话。只读取选中的一天。
@@ -41,7 +49,7 @@ export class ChatHistory {
     try { doc=JSON.parse(readFileSync(file,'utf8')) } catch { throw corrupt() }
     if(doc?.version!==1||doc.day!==day||!Array.isArray(doc.chats)||!doc.chats.every(validChat)||
        new Set(doc.chats.map(c=>c.id)).size!==doc.chats.length)throw corrupt()
-    return doc.chats
+    return doc.chats.map(chat=>({...chat,messages:chat.messages.map(restoreReply)}))
   }
   write(day,chats) {
     const file=this.file(day)
@@ -68,7 +76,7 @@ export class ChatHistory {
   }
   describe(days,day,chats,id) {
     const sessions=chats.map(chat=>({
-      id:chat.id,updated:chat.updated,
+      id:chat.id,updated:chat.updated,revision:chat.messages.length,
       title:(chat.messages.findLast(m=>m.title)?.title||chat.messages[0].content).replace(/\s+/g,' ').slice(0,48)
     }))
     const active=id===undefined?chats[0]:chats.find(c=>c.id===id)
@@ -86,6 +94,32 @@ export class ChatHistory {
     if(remaining.length)this.write(ref.day,remaining)
     else unlinkSync(this.file(ref.day))
     return {ok:true}
+  }
+  // 仅在准备清空时读取目标日期。确认后重新核对，避免误删其他标签页刚写入的对话。
+  previewClear({scope,day}) {
+    if(!(scope==='day'&&typeof day==='string'||scope==='all'&&day===undefined))
+      throw new Notice('请选择要清空的对话范围。')
+    const days=scope==='day'?[day]:this.days()
+    const version=createHash('sha256').update(scope)
+    let count=0
+    for(const date of days){
+      const chats=this.read(date)
+      version.update(date).update(JSON.stringify(chats.map(c=>[c.id,c.updated,c.messages.length])))
+      count+=chats.length
+    }
+    if(!count)throw new Notice('这些对话已清空，请刷新列表。')
+    return {days,count,revision:version.digest('hex')}
+  }
+  clear(input) {
+    const {days,revision}=this.previewClear(input)
+    if(input.revision!==revision)throw new Notice('历史对话已变化，请重新确认清空范围。')
+    const removed=[]
+    for(const day of days){
+      try{unlinkSync(this.file(day));removed.push(day)}
+      catch{break}
+    }
+    if(!removed.length)throw new Notice('对话清空失败，请检查本机对话目录的权限。')
+    return {removed,remaining:days.length-removed.length}
   }
   prepare(ref,provider,model) {
     const day=ref?ref.day:localDay(this.now())
