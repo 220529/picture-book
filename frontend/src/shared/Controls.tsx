@@ -7,6 +7,7 @@ import {LayoutSelect} from './ArtPicker'
 export {StyleSelect} from './ArtPicker'
 export {layouts} from './artPreferences'
 import {drawIssue} from './options'
+import {frameFor} from '../../../shared/bookFormat'
 
 export function Field({label,action,children,hint}:{label:ReactNode;action?:ReactNode;children:ReactNode;hint?:ReactNode}){
   return <div className="field"><div className="row"><strong>{label}</strong>{action}</div>
@@ -101,6 +102,8 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
   const group=data.imageProviders.find(g=>g.id===value.provider)
   if(!data.imageProviders.length)return <Alert title={<span>绘制前请 <a href="#settings">添加图片服务</a>。</span>} type="info" showIcon/>
   const issue=drawIssue(group,value,data.drawLimits.max)
+  const recommended=value.format&&frameFor(value.format)
+  const customFrame=recommended&&value.size!==recommended
   const sizes={'1536x1024':'横版 3∶2','1536x864':'宽屏 16∶9','1024x1024':'方形 1∶1','1024x1536':'竖版 2∶3','1152x1536':'图文竖版 3∶4','1152x2048':'全屏竖版 9∶16',auto:'模型默认'}
   const quality=group?.protocol==='gemini'?{auto:'模型默认','1K':'1K','2K':'2K','4K':'4K'}:{auto:'模型默认',low:'草图',medium:'标准',high:'精细'}
   return <>
@@ -115,8 +118,10 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
     </div>
     <div className="draw-options">
       <div className="pair">
-        <Field label="生图画幅" hint="仅影响插画，导出尺寸由绘本用途决定。"><Select aria-label="生图画幅" value={value.size||'auto'} onChange={size=>onChange({...value,size})}
-          options={Object.entries(sizes).map(([value,label])=>({value,label}))}/></Field>
+        <Field label="插画画幅" action={customFrame&&<Button size="small" type="link" onClick={()=>onChange({...value,size:recommended})}>恢复推荐</Button>}
+          hint={customFrame?'与用途推荐值不同，导出铺满时可能裁边。':'控制生成插画的宽高比。'+(recommended?'已按绘本用途匹配，通常无需调整。':'导出尺寸另设。')}>
+          <Select aria-label="插画画幅" value={value.size||'auto'} onChange={size=>onChange({...value,size})}
+            options={Object.entries(sizes).map(([value,label])=>({value,label:value===recommended?label+'（推荐）':label}))}/></Field>
         <Field label="画质"><Select aria-label="画质" value={value.quality||'auto'} onChange={quality=>onChange({...value,quality})}
           options={Object.entries(quality).map(([value,label])=>({value,label}))}/></Field>
       </div>

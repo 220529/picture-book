@@ -3,7 +3,7 @@ export * from './formatProfiles.ts'
 
 // 同一画幅也可能有不同构图要求，例如手机图文的上部留白和短视频的操作区。
 export function sameComposition(a?:BookFormat,b?:BookFormat){
-  return a?.kind===b?.kind&&!!a?.spread===!!b?.spread
+  return a?.kind===b?.kind&&!!a?.spread===!!b?.spread&&(!a||!b||a.width*b.height===b.width*a.height)
 }
 
 export const frames=['1536x1024','1536x864','1024x1024','1024x1536','1152x1536','1152x2048']

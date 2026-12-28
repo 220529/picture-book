@@ -70,10 +70,17 @@ export function PurposeSelect({styles,style,layout,value,size,onChange,gemini}:C
       <span className="purpose-thumb"><img src={image(value)} alt="" style={{aspectRatio:value.width*(value.spread?2:1)/value.height}}/></span>
       <span className="purpose-line">
         <strong>{names[value.kind]}<span>{value.spread?'两页一图 · 单页':''}{ratioLabel(value)}</span></strong>
-        <span>成品 {sizeLabel(value)} · 插画 {gemini?'随画质':pixels(size)}</span>
+        <span>成品 {sizeLabel(value)} · {size===frameFor(value)?'画幅已匹配':size&&size!=='auto'?'插画 '+(gemini?size.replace('x','∶'):pixels(size)):'画幅由模型决定'}</span>
       </span>
       <AppstoreOutlined/>
     </Button>
+    <div className="hint">{{
+      screen:'横屏展现场景和人物关系。',
+      post:'小屏突出表情和动作，简化背景。',
+      video:'竖屏突出主体，避开右侧按钮和底部文案。',
+      print:value.spread?'一幅画跨两页，主体避开书脊和裁边。':'为裁切和装订留出空间。',
+      custom:'按成品比例安排主体，铺满时注意裁边。'
+    }[value.kind]}</div>
     <PrintHint format={value} size={gemini?undefined:size}/>
     {open&&<Gallery title="绘本用途" kind="purpose" options={items} value={value.kind}
       changeFormat={f=>setOptions({...options,[f.kind]:f})} preferences close={()=>toggle(false)}

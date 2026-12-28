@@ -41,6 +41,7 @@ export class Manuscripts {
   }
   list(){
     return this.db.prepare(`SELECT ${summary},
+      json_extract(input,'$.text.audience') AS audience,
       json_extract(input,'$.choice.provider') AS provider, json_extract(input,'$.choice.model') AS model,
       json_extract(input,'$.choice.size') AS size, json_extract(input,'$.choice.format') AS spec,
       CASE WHEN plan IS NULL THEN '[]' ELSE json_extract(plan,'$.book.storyNotes') END AS notes,

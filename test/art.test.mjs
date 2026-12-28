@@ -33,7 +33,12 @@ test('画风与版式可分别固定，导入新故事沿用偏好，恢复已�
   a.rememberDraft()
   const b=await import('../frontend/src/features/draft.ts?bookB')
   assert.equal(b.draft.text.style,3)
+  b.draft.text.adapt=true
+  b.importStory('','小鸭睡着了。',0,true)
+  assert.equal(b.draft.text.adapt,false)
+  assert.equal(b.draft.text.audience,0)
   b.importStory('春天','鹅妈妈回来了。',2)
+  assert.equal(b.draft.text.adapt,undefined)
   assert.equal(b.draft.text.style,0)
   assert.equal(b.draft.text.layout,'bubble')
   setPin('style',undefined)

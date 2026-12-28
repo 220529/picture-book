@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
-import {Alert,App,Button,Card,Checkbox,ConfigProvider,Input,Modal,Select,Space,Skeleton,Spin,Upload,Tag,Popover,Divider} from 'antd'
-import {FileTextOutlined,PictureOutlined,SettingOutlined} from '@ant-design/icons'
+import {Alert,App,Button,Card,Checkbox,ConfigProvider,Dropdown,Input,Modal,Select,Space,Skeleton,Spin,Upload,Tag,Popover,Divider} from 'antd'
+import {FileTextOutlined,MoreOutlined,PictureOutlined,SettingOutlined} from '@ant-design/icons'
 import {api,reason,type Drawing,type Page,type Trial,type Home,type Manuscript,type StorySource} from '../api'
 import {ArtOptions,StyleSelect,DrawingControls,Field,TextControls,layouts} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,newDrawing,rememberDrawing} from '../shared/catalog'
@@ -10,7 +10,7 @@ import {storyNeedsReview} from '../../../shared/storyReview'
 import {Pages,PromptInfo} from '../shared/Pages'
 import {PlanInfo,StoryReview,Storyline} from './StoryReview'
 import {UsageInfo} from '../shared/UsageInfo'
-import {SceneReference} from '../shared/SceneReference'
+import {SceneReference,useSceneChoice} from '../shared/SceneReference'
 import {drawIssue} from '../shared/options'
 import {cacheKey,createBook,openManuscript,type PageTrial,type Stored} from './manuscript'
 import {TrialStatus} from '../shared/TrialStatus'
@@ -26,7 +26,8 @@ import {PageCount} from './PageCount'
 import {storyUnits,pageProblem} from '../../../shared/pagination'
 import {readReference} from './settings/Trial'
 
-import {inProgress,taskLabel} from './Tasks'
+import {inProgress} from './Tasks'
+import {ManuscriptStatus} from './TaskStatus'
 import {draft as local,clearDraft,rememberDraft as rememberLocal,currentPreview,type Draft,type PromptPlan} from './draft'
 
 function ReadDraft({title,pages,close}:{title:string;pages:Page[];close:()=>void}){
@@ -70,8 +71,8 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
 function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:(draft:Stored)=>void}){
   const {message,modal}=App.useApp()
   const [setting,adjust]=useState(false)
-  const [useScenes,sceneMode]=useState(false)
   const [advanced,setAdvanced]=useState(false)
+  const [showSource,setShowSource]=useState(false)
   const status=saved&&data.manuscripts.find(t=>t.id===saved.task.id)
   const working=saved&&inProgress(saved.task)?(status&&inProgress(status)?status:saved.task):undefined
   const [draft]=useState<Draft>(()=>saved?{text:saved.text,original:saved.original,plan:saved.plan,choice:saved.choice}:local)
@@ -153,10 +154,11 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         rememberDraft()
       }
       setPlan(draft.plan)
-      message.success('已确认正文，可以检查分镜和试画了。')
+      message.success('已保留正文。')
     }catch(e){message.error(reason(e))}finally{setSaving(false)}
   }
   const imageGroup=data.imageProviders.find(p=>p.id===drawing.provider)
+  const useScenes=useSceneChoice(imageGroup,drawing.model)
   const textGroup=data.textProviders.find(s=>s.id===choice.textProvider&&!s.issue&&!s.needsKey)
   const budget=planBudget(choice.effort,retryLimit??textGroup?.planTokens)
   const hasText=data.textProviders.some(s=>!s.issue&&!s.needsKey)
@@ -187,7 +189,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     const target=writing?writer:choice
     const group=data.textProviders.find(s=>s.id===target.textProvider)
     if(!group||!target.textModel.trim())return
-    if(!writing&&plan&&!await modal.confirm({title:'重新分镜并替换原提示词？',
+    if(!writing&&plan&&!await modal.confirm({title:'重新分镜？',
       content:(text.adapt!==false?'将按故事线重新分镜，逐段编写共读稿，保留故事原文。':'将逐字保留故事原文。')+'成功后会替换上次分镜和手动编辑的提示词。'+trialWarning,okText:'重新分镜',cancelText:'保留原稿'}))return
     const snapshot=draft.text
     setTask(mode)
@@ -201,7 +203,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         await submit()
       }
     }catch(e){
-      if(snapshot===draft.text)setError((writing?'AI 写作未完成。':plan?'本次生成未完成，已保留上次的分镜和提示词。':'提示词尚未生成，故事已保留。')+reason(e))
+      if(snapshot===draft.text)setError((writing?'AI 写作未完成。':plan?'本次生成未完成，已保留上次的分镜和提示词。':'分镜未完成，故事已保留。')+reason(e))
     }finally{setTask(undefined)}
   }
   async function rewriteAll(){
@@ -286,7 +288,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     try{
       if(changed)throw Error('请恢复试画时的绘图设置或取消采用。')
       setSaving(true)
-      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref,useScenes})
+      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref})
       if(selection)rememberDrawing(selection)
       const current=text===draft.text
       if(current&&!saved)clearDraft()
@@ -295,41 +297,63 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
       else message.success('绘本已保存到书架。')
     }catch(e){message.error(reason(e))}finally{setSaving(false)}
   }
+  const planned=saved&&!working&&preview
+  const cannotPlan=!filled||tooLong||!!issue||!choice.textModel.trim()||saving||thinking
   return <>
     <div className="row heading create-heading">
-      <h1>制作绘本</h1>
+      {planned?<div className="plan-title">
+        <h1 title={preview.title}>{preview.title}</h1>
+        <p>分镜已保存 · {preview.pages.length}{spread?' 幅跨页 · '+preview.pages.length*2+' 页正文':' 页'} · {preview.style.split('，')[0]} · {data.audiences[text.audience??data.defaultAudience]}{preview.original&&' · 共读稿 '+wordCount(preview.pages.map(p=>p.text).join(''))+' 字'}</p>
+      </div>:<h1>制作绘本</h1>}
       <Space wrap size={8}>
-        {saved?<Button href="#new">另做一本</Button>:filled&&<Button type="text" disabled={saving||thinking} onClick={async()=>{
-          if(!await modal.confirm({title:'清空当前书稿？',content:'书架上已保存的绘本不会受影响。',okText:'清空书稿',cancelText:'取消',okButtonProps:{danger:true}}))return
-          attach(undefined);update({story:'',title:'',prefix:'',cast:undefined,...artPreferences()},true)
-        }}>清空书稿</Button>}
-        <Button icon={<SettingOutlined/>} disabled={saving||thinking} onClick={()=>setAdvanced(true)}>高级配置</Button>
-        {hasText?<Button type={preview?'default':'primary'} icon={<FileTextOutlined/>} loading={task==='plan'||!!working}
-          disabled={!filled||tooLong||!!issue||!choice.textModel||saving||thinking} onClick={()=>ai('plan')}>
-          {working?'分镜中':preview?'重新分镜':'AI 写提示词'}
-        </Button>:<Button type="primary" href="#settings/text">配置文本模型</Button>}
-        {preview&&!working&&<>
-        {needsReview&&<Button type="link" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>先检查故事</Button>}
-        {adopted.length!==preview.pages.length&&<Button disabled={needsReview||saving||thinking||changed} onClick={()=>save(false)}>存为草稿</Button>}
-        <Button type="primary" icon={<PictureOutlined/>} disabled={needsReview||thinking||changed||saving||!data.imageProviders.length} loading={saving&&trialPage===undefined} onClick={()=>save(true)}>
-          {adopted.length===preview.pages.length?'保存绘本':'生成绘本'}</Button>
-        {adopted.length<preview.pages.length&&<UsageInfo>
-          由「{imageGroup?.name}」的 {drawing.model} 绘制 {preview.pages.length-adopted.length} 页。已采用的试画直接复用。
-          {preview.pages.length-adopted.length>data.drawLimits.max&&'提交一次即可，系统会自动续画剩余页面。'}
-          {useScenes?'相同场景会优先附上该视角的第一幅插画。':reference?'绘制时会附上角色参考图。':''}
-        </UsageInfo>}
+        {planned&&<Button disabled={saving||thinking} aria-expanded={showSource} onClick={()=>setShowSource(v=>!v)}>{showSource?'收起原文与设置':'原文与设置'}</Button>}
+        {planned?<Dropdown disabled={saving||thinking} styles={{root:{zIndex:990}}} trigger={['click']} menu={{items:[
+            ...(!needsReview&&adopted.length!==preview.pages.length?[{key:'save',label:'另存为绘本草稿',disabled:changed}]:[]),
+            {key:'settings',label:'高级配置',icon:<SettingOutlined/>},
+            {key:'setting',label:'统一画面设定'},
+            {key:'plan',label:'重新分镜',icon:<FileTextOutlined/>,disabled:!hasText||cannotPlan},
+            {key:'rewrite',label:'重新设计全书画面',icon:<PictureOutlined/>,disabled:!textGroup||!choice.textModel.trim()},
+            {type:'divider'},{key:'new',label:'另做一本'}
+          ],onClick:({key})=>{
+            if(key==='save')void save(false)
+            if(key==='settings')setAdvanced(true)
+            if(key==='setting')adjust(true)
+            if(key==='plan')void ai('plan')
+            if(key==='rewrite')void rewriteAll()
+            if(key==='new')location.hash='new'
+          }}}>
+            <Button icon={<MoreOutlined/>} loading={task==='rewrite'||task==='plan'}>更多</Button>
+          </Dropdown>:<>
+          {saved?<Button href="#new">另做一本</Button>:filled&&<Button type="text" disabled={saving||thinking} onClick={async()=>{
+            if(!await modal.confirm({title:'清空当前书稿？',content:'书架上已保存的绘本不会受影响。',okText:'清空书稿',cancelText:'取消',okButtonProps:{danger:true}}))return
+            attach(undefined);update({story:'',title:'',prefix:'',cast:undefined,...artPreferences()},true)
+          }}>清空书稿</Button>}
+          <Button icon={<SettingOutlined/>} disabled={saving||thinking} onClick={()=>setAdvanced(true)}>高级配置</Button>
+          {hasText?<Button type={preview?'default':'primary'} icon={<FileTextOutlined/>} loading={task==='plan'||!!working}
+            disabled={cannotPlan} onClick={()=>ai('plan')}>
+            {working?'分镜中':plan?'重新分镜':'生成分镜'}
+          </Button>:<Button type="primary" href="#settings/text">配置文本模型</Button>}
         </>}
+        {preview&&!working&&(needsReview?
+          <Button type="primary" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>检查故事</Button>:
+          <>
+            {!planned&&adopted.length!==preview.pages.length&&<Button disabled={saving||thinking||changed} onClick={()=>save(false)}>存为草稿</Button>}
+            {!imageGroup?<Button type="primary" href="#settings">配置图片服务</Button>:
+              <Button type="primary" icon={<PictureOutlined/>} disabled={thinking||changed||saving} loading={saving&&trialPage===undefined} onClick={()=>save(true)}>
+                {adopted.length===preview.pages.length?'保存绘本':'生成绘本'}</Button>}
+            {imageGroup&&adopted.length<preview.pages.length&&<UsageInfo>
+              由「{imageGroup.name}」的 {drawing.model} 绘制 {preview.pages.length-adopted.length} 幅。已采用的试画直接复用。
+              {preview.pages.length-adopted.length>data.drawLimits.max&&'提交一次即可，系统会自动续画剩余页面。'}
+              {useScenes?'将自动参考本书同一视角的插画。':reference?'绘制时会附上角色参考图。':''}
+            </UsageInfo>}
+          </>)}
       </Space>
     </div>
     {working&&<Alert type="info" className="plan-ready" showIcon icon={<Spin size="small"/>}
-      title={taskLabel(working)} description="书稿已保存，完成后会在这里显示分镜。可离开页面，稍后从创作任务继续。"/>}
+      title={<ManuscriptStatus task={working}/>} description="书稿已保存，完成后会在这里显示分镜。可离开页面，稍后从创作任务继续。"/>}
     <ConfigProvider componentDisabled={saving||thinking}>
     <div inert={!!working}>
-    {saved&&!working&&preview&&<Alert className="plan-ready" type={needsReview?'warning':'success'} showIcon
-      title={'《'+preview.title+'》 · '+preview.pages.length+(spread?' 幅跨页插画 · '+preview.pages.length*2+' 页正文':' 页分镜')+'已保存'+(preview.original?' · 共读稿 '+wordCount(preview.pages.map(p=>p.text).join(''))+' 字':'')}
-      action={<Space wrap><Storyline book={preview} spread={spread}/>
-        <Button size="small" onClick={()=>document.getElementById('preview')?.scrollIntoView({behavior:'smooth'})}>{needsReview?'检查故事':'检查提示词'}</Button></Space>}/>}
-    <div className="split">
+    <div className="split" hidden={!!planned&&!showSource}>
       <Card className="manuscript">
         <Field label="书名" action={!saved&&<Button type="link" size="small" onClick={example}>填入小故事</Button>}>
           <Input aria-label="书名" maxLength={60} value={text.title} placeholder="输入书名，留空自动起名" onChange={e=>update({title:e.target.value})}/>
@@ -358,10 +382,10 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           </UsageInfo>
         </p>}
         {task==='plan'?<p className="hint">正在提交书稿…</p>:
-          plan&&!preview?<Alert type="warning" title="故事、分页或插画要求已改动，请重新生成提示词。"
+          plan&&!preview?<Alert type="warning" title="书稿或画面设置有改动，请重新分镜。"
             action={<Button size="small" onClick={restorePlan}>恢复上次书稿</Button>}/>:
-          !working&&!preview&&<p className="hint">{hasText?'提交后自动保存书稿，分镜完成时会提醒你。':'请先添加文本服务，用于分镜和写提示词。'}</p>}
-        {error&&<Alert type="error" showIcon title={error}/>}
+          !working&&!preview&&<p className="hint">{hasText?'提交后自动保存书稿，分镜完成时会提醒你。':'请先添加文本服务。'}</p>}
+        {error&&!preview&&<Alert type="error" showIcon title={error}/>}
       </Card>
       <Card className="options">
         <PurposeSelect gemini={data.imageProviders.find(p=>p.id===drawing.provider)?.protocol==='gemini'} styles={data.styles} style={text.style}
@@ -417,6 +441,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           draft.choice=next;rememberDraft();rememberDrawing(next);setDrawing(next)
           if(d.size!==drawing.size)setError('')
         }}/>
+        <SceneReference service={imageGroup} model={drawing.model}/>
         <div className="reference">
           {reference&&<img src={reference} alt="角色参考图"/>}
           <Upload disabled={!!adopted.length||saving||thinking} accept="image/png,image/jpeg,image/webp" showUploadList={false} beforeUpload={file=>{
@@ -429,18 +454,18 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         </Modal>}
       </Card>
     </div>
-    {preview&&!working&&plan&&<Card id="preview" title={'AI 分镜 · '+preview.pages.length+(spread?' 幅跨页插画':' 页')} extra={<Button onClick={()=>read(true)}>逐页试读</Button>}>
+    {error&&preview&&<Alert type="error" showIcon title={error}/>}
+    {preview&&!working&&plan&&<Card id="preview">
       {reading&&<ReadDraft title={preview.title} pages={preview.pages} close={()=>read(false)}/>}
       {needsReview&&<StoryReview book={preview} busy={thinking||saving} keep={confirmStory} apply={story=>{
         update({story})
         message.success('补句已放入故事原文。请检查后重新分镜。')
-        document.querySelector('.manuscript')?.scrollIntoView({behavior:'smooth'})
+        requestAnimationFrame(()=>document.querySelector('.manuscript')?.scrollIntoView({behavior:'smooth'}))
       }}/>}
       <div className="row">
         <Space wrap>
+          <Button size="small" onClick={()=>read(true)}>逐页试读</Button>
           <Storyline book={preview} spread={spread}/>
-          {ref&&<Button size="small" onClick={()=>adjust(true)}>统一画面设定</Button>}
-          <SceneReference pages={preview.pages} checked={useScenes} change={sceneMode} spread={spread}/>
           <PlanInfo book={preview} from={plan.from} providers={data.textProviders}/>
           {(preview.cast||preview.setting)&&<Popover title="人物与场景" content={<div className="prompt-info">
             {preview.setting&&settingFields.map(({key,label})=><p key={key}><strong>{label}　</strong>{preview.setting![key]}</p>)}
@@ -449,13 +474,13 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
             <Button type="link" size="small">人物与场景</Button>
           </Popover>}
         </Space>
-        {textGroup&&<Button size="small" loading={task==='rewrite'} onClick={rewriteAll} disabled={!choice.textModel||thinking||saving}>保留分页，重写全书提示词</Button>}
+        {!planned&&textGroup&&<Button size="small" loading={task==='rewrite'} onClick={rewriteAll} disabled={!choice.textModel||thinking||saving}>重新设计全书画面</Button>}
       </div>
       {!!plan.edits?.length&&<Alert type="info" title="已编辑的页面将按修改后的提示词绘制。"/>}
       {trials.length>adopted.length&&<p className="hint">每页保留最近一张试画。存稿或生成绘本时只保留已采用的插画，其他试画将清除。</p>}
       {adopted.length>0&&<Alert type={changed?'warning':'success'} showIcon
         title={changed?'绘图设置已变化，请恢复原设置，或取消采用后再生成。':'已采用 '+adopted.length+' 页试画，还需绘制 '+(preview.pages.length-adopted.length)+' 页。'}/>}
-      <Pages pages={preview.pages}>{p=>{
+      <Pages pages={preview.pages} spread={spread}>{p=>{
         const item=trials.find(t=>t.num===p.num)
         return <Card size="small" className="page-card excerpt" key={p.num}>
         <div className="row"><strong>第 {spread?p.num*2-1+'–'+p.num*2:p.num} 页　<Tag>{layouts[p.layout]}</Tag>{plan.edits?.some(e=>e.num===p.num)&&'已编辑'}</strong>
@@ -464,7 +489,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           <Space wrap className="page-actions">
             {item&&<Button size="small" onClick={()=>viewTrial(item)}>查看试画</Button>}
             {item?.adopted?<><Tag color="green">已采用</Tag><Button size="small" onClick={()=>chooseTrial(item)}>取消采用</Button></>:<>
-              <Button size="small" onClick={()=>edit(p)}>编辑提示词</Button>
+              <Button size="small" onClick={()=>edit(p)}>调整画面</Button>
               {data.imageProviders.length>0&&<Button size="small" disabled={needsReview||saving||thinking} loading={trialPage===p.num} onClick={()=>trial(p)}>{item?'重新试画本页':'试画本页'}</Button>}
             </>}
           </Space>

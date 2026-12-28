@@ -6,12 +6,12 @@ import type {Page} from '../api'
 export function PromptInfo({page}:{page:Page}){
   return <Popover title={'第 '+page.num+' 页 · 插画提示词'} content={
     <Typography.Paragraph copyable={{tooltips:['复制','已复制']}} className="prompt-info">{page.prompt}</Typography.Paragraph>}>
-    <Button type="text" icon={<FileTextOutlined/>} size="small" aria-label={'查看第 '+page.num+' 页插画提示词'}>提示词</Button>
+    <Button type="text" icon={<FileTextOutlined/>} size="small" aria-label={'查看第 '+page.num+' 页插画提示词'}/>
   </Popover>
 }
 
-type Props={pages:Page[];children:(page:Page)=>ReactNode}
-export function Pages({pages,children}:Props){
+type Props={pages:Page[];spread?:boolean;children:(page:Page)=>ReactNode}
+export function Pages({pages,spread,children}:Props){
   const area=useRef<HTMLDivElement>(null)
   const [first,setFirst]=useState(0)
   const screens=Grid.useBreakpoint()
@@ -25,7 +25,7 @@ export function Pages({pages,children}:Props){
     }}/>
   return <div ref={area} className="pages">
     <div className="row pages-nav">
-      <strong>第 {start+1}–{Math.min(start+size,pages.length)} 页，共 {pages.length} 页</strong>
+      <strong>第 {start+1}–{Math.min(start+size,pages.length)} {spread?'幅':'页'}，共 {pages.length} {spread?'幅':'页'}</strong>
       {pager}
     </div>
     <div className="grid">{pages.slice(start,start+size).map(children)}</div>

@@ -368,7 +368,7 @@ test('插画要求和年龄交给模型，生成、改名、保存时保留返�
   const {id:textProvider}=await f.api('configure',writer)
   const prefix='从狐狸的视角看世界。'
   const input={story:'小鹿走进月光里。',prefix,audience:3,style:1,textProvider}
-  await assert.rejects(f.api('plan',input),/AI 写提示词/)
+  await assert.rejects(f.api('plan',input),/生成分镜/)
   await assert.rejects(f.api('plan-ai',{...input,prefix:'甲'.repeat(301)}),/300/)
   await assert.rejects(f.api('plan-ai',{...input,audience:100}),/读者/)
   assert.equal(calls.length,0)

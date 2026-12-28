@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react'
+import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space} from 'antd'
 import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined,PictureOutlined} from '@ant-design/icons'
 import {api,reason,type Detail,type Home} from '../api'
@@ -9,11 +9,13 @@ import {SettingEditor} from './SettingEditor'
 import {draft,rememberDraft} from './draft'
 import {frameFor} from '../../../shared/bookFormat'
 import {forgetEdition} from '../shared/reading'
-import {editionOptions} from '../shared/options'
+import {drawIssue,editionOptions} from '../shared/options'
+import {designing} from './bookTasks'
+import {DesignStatus} from './TaskStatus'
 
-type Props={controls:ReactNode;detail:Detail;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
+type Props={controls:ReactNode;detail:Detail;useScenes?:string;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
 
-export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Props){
+export function Editions({controls,detail,data,busy,useScenes,canRedraw,redraw,refresh}:Props){
   const {book,editions}=detail
   const {message,modal}=App.useApp()
   const [choice,select]=useState(()=>textChoice(data,'plan'))
@@ -24,12 +26,27 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
   const [design,describe]=useState('')
   const fresh=open==='design'
   const [working,setWorking]=useState(false)
+  const [drawingNow,drawNow]=useState(false)
+  const [submitted,track]=useState<string>()
+  const [modelOpen,expandModel]=useState(false)
   const [error,fail]=useState('')
   const options=editionOptions(editions)
   const name=options.find(o=>o.value===book.id)?.label
   const multiple=editions.length>1
-  const blocked=busy||working||!!detail.progress||detail.task?.finished===null
+  const task=data.designs?.find(t=>t.source===book.id)
+  const running=task&&designing(task)
+  const blocked=busy||working||!!running||!!detail.progress||detail.task?.finished===null
+  // 只跟随本页刚提交的任务。离开后不跳转，更不能在阅读中途换书。
+  useEffect(()=>{
+    if(!submitted||task?.id!==submitted||designing(task))return
+    track(undefined)
+    if(task.result&&location.hash==='#book/'+book.id&&!document.querySelector('[role=dialog]'))location.hash='book/'+task.result
+  },[submitted,task,book.id])
   const textGroup=data.textProviders.find(g=>g.id===choice.textProvider&&!g.issue&&!g.needsKey)
+  const canDesign=!!textGroup&&!!choice.textModel.trim()
+  const drawing=detail.drawing
+  const images=data.imageProviders.find(g=>g.id===drawing?.provider)
+  const canDraw=drawing&&images&&!drawIssue(images,drawing,data.drawLimits.max)
   async function repaginate(original=false){
     if((draft.text.story||draft.text.title)&&!await modal.confirm({
       title:'替换制作页尚未提交的草稿？',content:'将《'+book.title+'》的全文复制到制作页。书架中的绘本和已提交的书稿都会保留。',
@@ -62,19 +79,27 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
       refresh()
     }catch(e){message.error(reason(e));setWorking(false)}
   }
-  async function restyle(){
-    if(!choice.textModel||!textGroup||working||!open)return
+  async function restyle(draw:boolean){
+    if(!canDesign||blocked||!open||draw&&!canDraw)return
+    drawNow(draw)
     setWorking(true)
     fail('')
     try{
       rememberText('plan',choice)
-      const {id}=await api<{id:string}>('books/restyle',{id:book.id,...(fresh?{design:design.trim()}:{style}),...choice})
-      message.success('新版草稿已保存，请检查提示词后再绘制。')
+      const render=draw&&drawing?{count:book.pages.length,latest:editions.at(-1)?.id,useScenes,
+        provider:drawing.provider,model:drawing.model,size:drawing.size,quality:drawing.quality}:undefined
+      const {id}=await api<{id:string}>('books/start-design',{
+        id:book.id,request:crypto.randomUUID(),latest:editions.at(-1)?.id,
+        ...(fresh?{design:design.trim()}:{style}),...choice,render})
+      track(id)
+      message.success('已提交新版设计，可在创作任务中查看进度。')
       show(undefined)
-      if(location.hash==='#book/'+book.id)location.hash='book/'+id
-      refresh()
-    }catch(e){fail(reason(e))}
-    finally{setWorking(false)}
+    }catch(e){
+      if(e instanceof TypeError){
+        show(undefined)
+        message.warning('未收到本机服务的回执，请先查看创作任务，避免重复提交。')
+      }else fail(reason(e))
+    }finally{setWorking(false);refresh()}
   }
   return <>
     <div className="row editions">
@@ -83,7 +108,7 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
       <Space wrap>
         {controls}
         <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show('style')}}>换画风做新版</Button>
-        <Dropdown trigger={['click']} disabled={blocked} menu={{items:[
+        <Dropdown styles={{root:{zIndex:990,display:open?'none':undefined}}} trigger={['click']} disabled={blocked} menu={{items:[
           {key:'setting',label:'统一画面设定',icon:<SkinOutlined/>},
           {key:'design',label:'重新设计插画',icon:<PictureOutlined/>},
           {key:'copy',label:book.original?'复制共读稿重新分镜':'复制全文重新分镜',icon:<CopyOutlined/>},
@@ -103,6 +128,12 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
         </Dropdown>
       </Space>
     </div>
+    {task&&running&&<Alert type="info" showIcon title={<DesignStatus task={task}/>}
+      description={(task.draw?'完成后会自动绘制 '+book.pages.length+' 幅插画。':'完成后会保存为新版草稿，不会自动绘制。')+'可以离开本页，请保持本机服务运行。'}/>}
+    {task?.error&&<Alert type="warning" showIcon title="新版设计未完成，原版已保留" description={task.error}
+      action={<Button size="small" onClick={async()=>{
+        try{await api('books/dismiss-design',{id:task.id});refresh()}catch(e){message.error(reason(e))}
+      }}>知道了</Button>}/>}
     {setting&&<SettingEditor book={book} close={()=>adjust(false)} saveSetting={async value=>{
       await api('books/setting',{id:book.id,setting:value,before:book.setting})
       adjust(false)
@@ -110,24 +141,36 @@ export function Editions({controls,detail,data,busy,canRedraw,redraw,refresh}:Pr
       refresh()
     }}/>}
     {open&&<Modal open title={'为《'+book.title+'》'+(fresh?'重新设计插画':'换画风')} width={640}
-      mask={{closable:false}} closable={!working} onCancel={()=>{if(!working)show(undefined)}} cancelText="取消"
-      okText="AI 写提示词并存为新版" onOk={restyle} okButtonProps={{disabled:!textGroup||!choice.textModel}}
-      confirmLoading={working} cancelButtonProps={{disabled:working}}>
+      mask={{closable:false}} closable={!working} onCancel={()=>{if(!working)show(undefined)}}
+      footer={<Space wrap>
+        <Button disabled={working} onClick={()=>show(undefined)}>取消</Button>
+        <Button type={canDraw?'default':'primary'} disabled={!canDesign||working} loading={working&&!drawingNow}
+          onClick={()=>restyle(false)}>只存草稿</Button>
+        {canDraw&&<Button type="primary" disabled={!canDesign||working} loading={working&&drawingNow}
+          onClick={()=>restyle(true)}>设计并绘制 {book.pages.length} 幅</Button>}
+      </Space>}>
       <ConfigProvider componentDisabled={working}>
         {fresh?<>
           <p style={{marginBottom:14}}>保留原书。新版沿用 {book.pages.length} 幅画的分页、正文与画风，重新设计角色和场景。</p>
-          <Field label="画面要求（选填）" hint="故事背景不明确时，默认采用国内孩子熟悉的形象和环境。有鲜明文化背景的故事会沿用原作风格。">
+          <Field label="画面要求（选填）">
             <Input.TextArea aria-label="画面要求" autoSize={{minRows:2,maxRows:5}} maxLength={500} value={design} onChange={e=>describe(e.target.value)}
-              placeholder="例如，主角是白色小兔。用蜿蜒的小路衬托远处的目标。"/>
+              placeholder="留空即可自动设计。也可以写下偏好，例如主角戴一顶蓝帽子。"/>
           </Field>
         </>:<>
           <p className="hint">保留原版和全部 {book.pages.length} 页的文字、角色设定与分页。新版使用独立插图，不附带旧版参考图。</p>
           <StyleSelect styles={data.styles} value={style} onChange={setStyle} exclude={book.style}/>
         </>}
-        {data.textProviders.length?<TextControls data={data} value={choice} onChange={select}/>:<a href="#settings/text">请先配置文本模型</a>}
-        <div className="hint">新版先保存为草稿，检查提示词后再决定是否绘制。
+        {data.textProviders.some(g=>g.model&&!g.issue&&!g.needsKey)?<details className="model-details" open={modelOpen||!canDesign} onToggle={e=>expandModel(e.currentTarget.open)}>
+          <summary>文本服务设置{textGroup&&' · '+textGroup.name}</summary>
+          <TextControls data={data} value={choice} onChange={select}/>
+        </details>:<a href="#settings/text">请先配置可用的文本服务</a>}
+        <div className="hint">
+          {canDraw?'两种方式都会调用文本服务。选择绘制还会用「'+images.name+'」的 '+drawing.model+' 生成插画，可能产生费用。':
+            '本书还没有可用的绘图设置。可先用文本服务生成草稿，可能产生费用。'}
+          {canDraw&&useScenes&&'将自动参考新版中同一视角的插画。'}
           <UsageInfo>{fresh?'把书名、逐页正文和画面要求发送给所选文本服务。旧角色表、旧提示词和图片不会发送。':'将原文、角色设定与旧提示词发送到所选文本服务，为新画风重写提示词。'}</UsageInfo>
         </div>
+        {working&&<p role="status">正在提交…</p>}
         {error&&<Alert type="error" showIcon title={error}/>}
       </ConfigProvider>
     </Modal>}

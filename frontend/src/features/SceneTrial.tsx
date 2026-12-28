@@ -9,6 +9,7 @@ import {Picture} from '../shared/Picture'
 import {formatFromSize,ratioLabel} from '../../../shared/bookFormat'
 import {pixels} from '../shared/artPreferences'
 import {UsageInfo} from '../shared/UsageInfo'
+import {formatDuration} from '../shared/elapsed'
 import {TrialStatus} from '../shared/TrialStatus'
 
 // 只缩小试画生成的参考副本，保留原始宽高比。手选的文件在读取前限制大小。
@@ -107,7 +108,7 @@ export function SceneTrial({data,text,drawing,reference,saving,close,useReferenc
     {busy&&<TrialStatus provider={drawing.provider}/>}
     {(issue||error)&&<Alert type="warning" title={issue||error} showIcon/>}
     {result&&<>
-      <p className="hint">上次试画 · {result.total} 秒。用作参考后，正式绘图仍会单独绘制每一页。</p>
+      <p className="hint">上次试画 · {formatDuration(result.total,2)}。用作参考后，正式绘图仍会单独绘制每一页。</p>
       <Picture src={result.src} alt="试画结果"/>
     </>}
   </Modal>

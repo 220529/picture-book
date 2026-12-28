@@ -1,21 +1,34 @@
-import {Checkbox,Space} from 'antd'
-import {sceneSources} from '../../../shared/scene'
+import {useSyncExternalStore} from 'react'
+import {App,Checkbox,Space} from 'antd'
+import {sceneKey} from '../../../shared/scene'
 import {UsageInfo} from './UsageInfo'
-import type {Page} from '../api'
+import {saveSceneChoice,sceneChoice,subscribeScenes} from './scenePreference'
+import type {Service} from '../api'
 
-type Props={pages:Page[];checked:boolean;change:(checked:boolean)=>void;spread?:boolean;disabled?:boolean}
-export function SceneReference({pages,checked,change,spread,disabled}:Props){
-  const sources=sceneSources(pages)
-  if(!sources.size)return null
-  const [page,first]=sources.entries().next().value!
-  const label=(n:number)=>spread?(2*n-1)+'–'+2*n:n
-  return <Space size={0}>
-    <Checkbox disabled={disabled} checked={checked} onChange={e=>change(e.target.checked)}>同场景参考首图</Checkbox>
-    <UsageInfo>
-      正式绘制时，同一视角的后续页会把该场景第一幅插画发给图片服务，帮助固定地标和远近关系。
-      例如第 {label(page)} 页参考第 {label(first)} 页。不同场景仍能并行绘制。
-      <p>需要服务支持参考图。已有首图会直接使用。若首图缺失或超过 4 MB，按普通方式绘制。每次只发一张参考图，同场景首图优先于角色参考图。</p>
-      仅本次打开期间有效。
-    </UsageInfo>
-  </Space>
+export function useSceneChoice(service?:Service,model?:string){
+  return useSyncExternalStore(subscribeScenes,()=>sceneChoice(service,model))
+}
+
+export type SceneChange={key:string;enabled:boolean}
+type Props={service?:Service;model?:string;edit?:SceneChange;change?:(next:SceneChange)=>void;disabled?:boolean}
+export function SceneReference({service,model,edit,change,disabled}:Props){
+  const {message}=App.useApp()
+  const choice=useSceneChoice(service,model)
+  const key=sceneKey(service?.sceneScope,model)
+  if(!key||!service)return null
+  const checked=edit?.key===key?edit.enabled:!!choice
+  const update=(enabled:boolean)=>{
+    if(change)change({key,enabled})
+    else if(!saveSceneChoice(key,enabled))message.error('浏览器未能保存，参考设置没有改变。')
+  }
+  return <div>
+    <Space size={0}>
+      <Checkbox disabled={disabled} checked={checked} onChange={e=>update(e.target.checked)}>自动参考同场景插画</Checkbox>
+      <UsageInfo>
+        同一视角的连续动作参考上一幅。切回原来的视角时参考该视角的第一幅。换地点或机位会分开画。
+        <p>只用当前版本的图，每次最多附一张。场景图优先于角色参考图，缺失或超过 4 MB 时按普通方式画。可随时取消勾选。</p>
+      </UsageInfo>
+    </Space>
+    <p className="hint">本浏览器会为「{service.name}」的 {model} 记住选择。开启后会发送本书插画，需支持参考图，可能计费。</p>
+  </div>
 }

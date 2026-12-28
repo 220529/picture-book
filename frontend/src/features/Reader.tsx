@@ -28,7 +28,7 @@ function Slide({id,page,mode,young,placement,typography}:{typography:ReadingText
   const [width,setWidth]=useState(0)
   const src=page.image&&imageUrl(id,page.image)
   const text=page.text.trim()
-  // object-fit:contain 的真实画框可能远小于窗口。文字始终排在清晰插画内。
+  // 以实际插画为基准。竖屏看横图时，长文优先利用图外的空白。
   useLayoutEffect(()=>{
     const img=image.current,box=area.current
     if(!img||!box)return
@@ -39,6 +39,8 @@ function Slide({id,page,mode,young,placement,typography}:{typography:ReadingText
       setWidth(w)
       box.style.setProperty('--image-width',w+'px')
       box.style.setProperty('--image-height',h+'px')
+      const overlay=box.querySelector<HTMLElement>('.reader-float[data-edge]')
+      if(overlay)overlay.dataset.margin=String((box.clientHeight-h)/2>h*.4+24&&overlay.scrollHeight>h*.4+1)
       if(mode!=='float'||placement!=='auto')return
       const min=young?21:18
       const size=Math.max(16,Math.round(Math.max(min,Math.min(36,w*.045))*typography.scale))
@@ -85,13 +87,10 @@ export default function Reader({id,storyId,close}:ReaderProps){
   const [initial,start]=useState(0)
   const [current,move]=useState(0)
   const [full,expand]=useState(false)
-  const [tools,showTools]=useState(false)
-  const [choosing,setChoosing]=useState(false)
   const panel=useRef<HTMLDivElement>(null)
   const carousel=useRef<CarouselRef>(null)
   const {message}=App.useApp()
   function record(index:number){
-    showTools(false)
     showPosition(false)
     move(index)
     rememberPage(storyId,version,index+1)
@@ -157,7 +156,6 @@ export default function Reader({id,storyId,close}:ReaderProps){
     <PositionFields value={positions} page={current+1} onChange={value=>{
       adjust(value)
       showPosition(false)
-      showTools(false)
       panel.current?.focus()
       if(!savePositions(version,value))message.warning('浏览器未能保存，将仅用于本次阅读。')
     }}/>
@@ -166,30 +164,23 @@ export default function Reader({id,storyId,close}:ReaderProps){
   return <Modal open centered width="96vw" className={'reader-modal'+(full?' is-full':'')} footer={null} closable={false}
     afterOpenChange={open=>{if(open)panel.current?.focus()}} onCancel={close} aria-label="阅读绘本" mask={{closable:false}}>
     <div className="reader-panel" ref={panel}
-      style={{'--reading-font':typefaces[typography.face].family,'--reading-scale':typography.scale} as CSSProperties} tabIndex={-1} onClick={e=>{
-      const target=e.target as HTMLElement
-      if(target.closest('.reader-bar,.ant-popover,.ant-drawer,.ant-select-dropdown,button'))return
-      if(window.matchMedia('(pointer: coarse)').matches||(e.nativeEvent as PointerEvent).pointerType==='touch')showTools(open=>!open)
-      else showTools(false)
-    }}>
-      <div className={'reader-tools'+(tools||choosing||positionOpen&&device!=='phone'?' is-open':'')}>
-        <div className="reader-bar">
-          <h2>{book?.title||'阅读绘本'}</h2>
+      style={{'--reading-font':typefaces[typography.face].family,'--reading-scale':typography.scale} as CSSProperties} tabIndex={-1}>
+        <div className="reader-bar" role="group" aria-label="阅读工具">
+          <h2 title={book?.title}>{book?.title||'阅读绘本'}</h2>
           <span className="reader-count" aria-live="polite">{book&&(book.format?.spread?(current*2+1)+'–'+(current*2+2)+' / '+book.pages.length*2:current+1+' / '+book.pages.length)}</span>
-          {versions.length>1&&<Select aria-label="切换画风" value={version} onChange={choose} onOpenChange={setChoosing}
+          {versions.length>1&&<Select aria-label="切换画风" value={version} onChange={choose}
             getPopupContainer={()=>panel.current!} options={editionOptions(versions)}/>}
           <Segmented aria-label="阅读排版" className="reading-modes" value={mode} options={modes} onChange={v=>{showPosition(false);layout(v as Mode)}}/>
           {mode!=='only'&&(device==='phone'?
-            <Button onClick={()=>{showPosition(true);showTools(false)}}>文字</Button>:
+            <Button onClick={()=>showPosition(true)}>文字</Button>:
             <Popover trigger="click" placement="bottomRight" open={positionOpen} content={settings}
               onOpenChange={showPosition} getPopupContainer={()=>panel.current!}>
               <Button title="字号、字体和浮字位置">文字</Button>
             </Popover>)}
-          <Button type="text" aria-label={full?'退出全屏':'全屏'} title={full?'退出全屏':'全屏'} onClick={fullscreen}
-            icon={full?<FullscreenExitOutlined/>:<FullscreenOutlined/>}/>
-          <Button type="text" aria-label="关闭阅读" title="关闭阅读" icon={<CloseOutlined/>} onClick={close}/>
+          <Button className="reader-full" type="text" aria-label={full?'退出全屏':'全屏'} title={full?'退出全屏':'全屏'} onClick={fullscreen}
+            icon={full?<FullscreenExitOutlined/>:<FullscreenOutlined/>}><span className="reader-action-label">{full?'退出全屏':'全屏'}</span></Button>
+          <Button className="reader-close" aria-label="关闭阅读" title="关闭阅读" icon={<CloseOutlined/>} onClick={close}><span className="reader-action-label">关闭</span></Button>
         </div>
-      </div>
       {device==='phone'&&<Drawer placement="bottom" open={positionOpen} onClose={()=>showPosition(false)}
         getContainer={()=>panel.current!} rootStyle={{position:'absolute'}} size="min(460px,67dvh)"
         title="文字设置" styles={{body:{padding:'12px 16px'},header:{padding:'8px 16px'},mask:{background:'rgba(0,0,0,.12)'}}}

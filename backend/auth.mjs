@@ -1,5 +1,5 @@
 import {lstatSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {Notice} from './errors.ts'
 import {minPlanTokens,maxPlanTokens} from '../shared/planLimits.ts'
 import {serviceKey,serviceModel,serviceAddress} from './models/connection.mjs'
@@ -70,6 +70,10 @@ export function groupLimit(limit=20){
   if(!Number.isInteger(limit)||limit<1||limit>20)throw new Notice('分组并发上限应为 1 到 20 的整数。')
   return limit
 }
+// 浏览器只记分组、接口和地址对应的标识。密钥不参与计算，也无需保存地址。
+export function sceneScope({id,base,protocol='images'}){
+  return createHash('sha256').update(JSON.stringify([id,base,imageProtocol(protocol)])).digest('hex')
+}
 // 单组有误仍允许编辑，绝不把未校验的地址（可能带密钥）回显到页面。
 export function describeProvider(auth,kind,row,index){
   const {id,key,base}=connection(auth,row)
@@ -88,7 +92,11 @@ export function describeProvider(auth,kind,row,index){
   })
   inspect(()=>{item.model=serviceModel(row.model)})
   item.discover=row.discover===true
-  if(kind==='image')inspect(()=>{item.limit=groupLimit(row.limit);item.protocol=imageProtocol(row.protocol)})
+  if(kind==='image')inspect(()=>{
+    item.limit=groupLimit(row.limit)
+    item.protocol=imageProtocol(row.protocol)
+    if(item.base)item.sceneScope=sceneScope(item)
+  })
   else inspect(()=>{
     item.protocol=textProtocol(row.protocol)
     Object.assign(item,textOptions(row))

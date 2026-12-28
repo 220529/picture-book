@@ -72,7 +72,11 @@ test('同样的画幅按用途区分构图，印刷跨页不含短视频操作�
   assert.match(prompt,/书脊/)
   assert.doesNotMatch(prompt,/平台操作区/)
   assert.deepEqual(readings('重庆 ABC！\n音乐，长大了。'),['chóng','qìng','yīn','yuè','zhǎng','dà','le'])
-  const plan={input:{story:'故事'},size:base.size,format:formats.video,book:{pages:[]}}
+  const plan={input:{title:'例子',story:'故事'},size:base.size,format:formats.video,book:{pages:[]}}
   assert.equal(currentPreview(plan,plan.input,base.size,print),undefined)
   assert.equal(currentPreview(plan,plan.input,base.size,{...formats.video,kind:'custom'}),undefined)
+  const custom={...plan,format:formats.custom}
+  assert.equal(currentPreview(custom,plan.input,base.size,{...formats.custom,width:1120}),undefined)
+  assert.ok(currentPreview(custom,plan.input,base.size,{...formats.custom,width:810,height:1080}))
+  assert.match(testPrompt({...base,format:formats.screen}),/居中裁切/)
 })

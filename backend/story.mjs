@@ -1,4 +1,4 @@
-import {validFormat,capabilities} from '../shared/bookFormat.ts'
+import {validFormat,capabilities,frameDimensions,frames} from '../shared/bookFormat.ts'
 import { Notice } from './errors.ts'
 
 export const styles = [
@@ -54,6 +54,22 @@ export function writingGuide(age=defaultAudience){
     '交稿前从头朗读检查每次转折，再对照开头和结尾，孩子能回答“起初想做什么？后来遇到什么？最后怎么样了？”吗？补回自己漏讲的情节，尊重原作和用户指定的结局。只交付最终一版，不输出检查过程。'
   ].join('\n')
 }
+// 版式决定文字放哪里，用途决定画面重心。即使文字另排，构图也要适合最终屏幕。
+function purposeGuide(format,size){
+  if(!format)return ''
+  const w=format.width*(format.spread?2:1),h=format.height
+  const guide={
+    screen:'屏幕阅读，横向展开场景，利用前中远景交代人物间距、视线与环境关系，多人同框时保持轮廓分离。',
+    post:'手机图文，竖向组织近景和中景，每幅突出一个视觉焦点，表情和手势放大到小屏可辨，简化背景细节。',
+    video:'竖屏短视频，用一个清楚的动作定格，主体醒目。脸、手和关键道具避开右侧约六分之一和底部约五分之一的平台操作区，边缘只延展背景。',
+    print:'纸质印刷，背景延伸至画面边缘，关键人物与道具远离裁边和装订侧。',
+    custom:'自定义'+(w>h?'横版，利用横向空间表现角色与环境的关系。':w<h?'竖版，纵向分层，放大主要动作。':'方形，围绕视觉中心平衡四周空间。')
+  }[format.kind]
+  const [iw,ih]=frames.includes(size)?frameDimensions(size):[w,h]
+  const scale=(w/h)/(iw/ih)
+  const crop=Math.abs(scale-1)<.01?'':'考虑居中裁切，把关键内容放在画面中央约'+Math.round(Math.min(scale,1/scale)*100)+'%的'+(scale<1?'宽度':'高度')+'内。'
+  return '【用途构图】'+guide+crop+(format.spread?'对开跨页插画，左右贯通同一场景，无分栏和接缝。画面正中是书脊，左右各留出约 5% 宽的过渡背景，人物脸部和关键道具避开中线。':'')
+}
 export function illustration(input){
   const {style=0,audience=defaultAudience,prefix='',layout='auto',freedom='balanced',size='auto'}=input
   if(!Number.isInteger(style)||!styles[style])throw new Notice('请选择插画风格。')
@@ -64,10 +80,10 @@ export function illustration(input){
   const frame=size==='1152x1536'?'3∶4 图文竖版':size==='1152x2048'?'9∶16 全屏竖版':size==='1024x1536'?'竖版':size==='1024x1024'?'方形':size==='auto'?'':'横版'
   const format=validFormat(input.format)
   if(input.format!==undefined&&!format)throw new Notice('请检查绘本用途和成品尺寸。')
-  const spread=format?.spread
   const template=format?capabilities(format).template:undefined
-  const guide=readerGuide(audience)+(spread?' 对开跨页插画，左右贯通同一场景，无分栏和接缝。画面正中是书脊，左右各留出约 5% 宽的过渡背景，人物脸部和关键道具避开中线。':'')
-  return {style:styles[style],guide,prefix:prefix.trim(),layout,frame,template,intent:intent[freedom]}
+  const purpose=purposeGuide(format,size)
+  const guide=[readerGuide(audience),purpose].filter(Boolean).join('\n')
+  return {style:styles[style],guide,purpose,prefix:prefix.trim(),layout,frame,template,intent:intent[freedom]}
 }
 export function layoutFor(layout,text){
   const quotes=[...text.matchAll(/“([^”\n]{1,14})”/g)]
@@ -80,10 +96,10 @@ export function layoutFor(layout,text){
 export function arrangement(layout,{frame='',template}={}){
   const post=template==='post'||(!template&&frame.includes('3∶4'))
   const video=template==='video'||(!template&&frame.includes('9∶16'))
-  const portrait=post?'主角和动作集中在画面中下部，四周用枝叶等自然框景，正文区域色调浅暖。':video?'主体和关键动作放在中间八成宽度内，远离底部和右缘。优先把人物放在中下部，底部留出平台操作区。':''
-  return ({bubble:'说话者靠左，朝右上方，右上方留一块干净的浅色区域供后期加对白，不画气泡。',
+  const portrait=post?'主角和动作集中在画面中下部，正文区域色调浅暖。':video?'主体在画面中段，底部留出平台操作区。':''
+  return ({bubble:'说话者靠左，身体和视线服从剧情与行进方向，右上方留一块干净的浅色区域供后期加对白，不画气泡。',
     space:'主体靠左，右侧留出约一半浅色干净背景，供后期添加文字。',
-    float:'画面铺满整页。'+portrait+'全书构图统一在画面上方约'+(post?'四成':'四分之一')+'自然留白，用开阔的天空、墙面或浅色背景容纳正文，长对白适当增加留白，明暗均匀。人物的头脸、手和关键道具避开上方留白区。不要画文字、色块框、气泡或白边。',
+    float:'画面铺满整页。'+portrait+'全书构图统一在画面上方约'+(post?'四成':video?'三成':'三分之一')+'自然留白，用开阔的天空、墙面或浅色背景容纳正文，长对白适当增加留白，明暗均匀。人物的头脸、手和关键道具避开上方留白区。不要画文字、色块框、气泡或白边。',
     auto:'短对白可在右上角留白，主体放在左侧。'})[layout]||''
 }
 // 仅供独立试画。正式分镜和按页试画直接采用已确认的 AI 提示词。

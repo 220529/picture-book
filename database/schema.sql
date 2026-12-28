@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS book_editions (
 );
 CREATE INDEX IF NOT EXISTS story_editions ON book_editions(story);
 
+-- 每个原版仅留最近一次设计的状态。正文、画面要求、模型配置不进入任务摘要。
+CREATE TABLE IF NOT EXISTS edition_tasks (
+  source TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  id TEXT NOT NULL UNIQUE, started INTEGER NOT NULL, draw INTEGER NOT NULL,
+  result TEXT REFERENCES books(id) ON DELETE CASCADE, error TEXT
+);
+
 -- 每次确认绘制都新建任务。已关闭任务中仍为 queued 的页从未发送。
 CREATE TABLE IF NOT EXISTS draw_jobs (
   id INTEGER PRIMARY KEY,

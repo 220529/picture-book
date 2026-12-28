@@ -149,10 +149,10 @@ export function TextAI({data}:{data:Home}){
       }
     }catch(e){setError(reason(e))}finally{setPending(undefined)}
   }
-  async function useStory(title:string,body:string){
+  async function useStory(title:string,body:string,keepOriginal=false){
     const changed=(draft.text.story||draft.text.title)&&(draft.text.story!==body||draft.text.title!==title)
     if(changed&&!await modal.confirm({title:'替换制作页的草稿？',content:(title?'将书名和正文替换为《'+title+'》':'将输入内容直接作为正文，书名留空')+'，保留画风和服务设置。',okText:'替换草稿',cancelText:'取消'}))return
-    importStory(title,body,audience)
+    importStory(title,body,audience,keepOriginal)
     location.hash='new'
   }
   return <section className="writing-room">
@@ -218,7 +218,7 @@ export function TextAI({data}:{data:Home}){
             onChange={e=>setInput(e.target.value)}/>
           {tooLong&&<p className="error">全文已保留。每条消息最多 6000 字，请分段发送。</p>}
           <div className="row">{input.trim()&&sourceIndex===undefined&&!unsaved.length?
-            <Button type="link" disabled={blocked} title="直接带到制作页，不发送给文本模型" onClick={()=>useStory('',input)}>用原文制作绘本</Button>:
+            <Button type="link" disabled={blocked} title="带到制作页并选中保留原文，此步不调用文本模型" onClick={()=>useStory('',input,true)}>用原文制作绘本</Button>:
             <span className="hint">{unsaved.length?'回复未保存':active?'已保存到本机':'对话历史保存在本机'}</span>}
             <Button type="primary" icon={<SendOutlined/>} title="Ctrl / ⌘ + Enter" onClick={()=>send()} loading={busy}
               disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></div>

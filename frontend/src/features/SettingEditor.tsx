@@ -49,7 +49,7 @@ export function SettingEditor({book,close,saveSetting,draft}:Props){
       <Input.TextArea aria-label={label} disabled={busy} value={value[key]} maxLength={settingLimit}
         placeholder={example} autoSize={{minRows:2,maxRows:5}} onChange={e=>set({...value,[key]:e.target.value})}/>
     </Field>)}
-    <p className="hint">{draft?'建议选有配角的页面试画，核对人物、服装和道具后再生成全书。':'这里保留原角色表和各页构图。想换角色造型或重排场景，可用「更多 → 重新设计插画」。'}</p>
+    <p className="hint">{draft?'全书设定会自动用于每幅画。':'这里保留原角色表和各页构图。想换角色造型或重排场景，可用「更多 → 重新设计插画」。'}</p>
     {error&&<Alert type="error" showIcon title={error}/>}
   </Modal>
 }

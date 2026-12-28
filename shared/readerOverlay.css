@@ -1,20 +1,3 @@
-/* 阅读窗口和离线页面共用，工具栏不参与插图尺寸计算。 */
-.reader-tools{position:absolute;inset:0 0 auto;height:24px;z-index:6}
-.reader-tools .reader-bar{
-  opacity:0;transform:translateY(-100%);pointer-events:none;
-  transition:transform .18s ease,opacity .15s ease;
-  box-shadow:0 3px 14px #18221f14
-}
-.reader-tools.is-open .reader-bar,.reader-tools:has(:focus-visible) .reader-bar{
-  opacity:1;transform:none;pointer-events:auto
-}
-@media(hover:hover) and (pointer:fine){
-  .reader-tools:hover .reader-bar{opacity:1;transform:none;pointer-events:auto}
-}
-@media(prefers-reduced-motion:reduce){
-  .reader-tools .reader-bar{transition:none}
-}
-
 /* 上下对齐实际插画边缘。描边跟随字形，长文可以在图层内滚动。 */
 .reader-art{container-type:size}
 .reader-art .reader-float[data-edge]{
@@ -25,7 +8,7 @@
   max-height:calc(var(--art-h) * .4);overflow:auto;
   padding:.14em .2em;border:0;border-radius:0;background:none;color:#172b27;
   font-family:var(--reading-font,"Songti SC",serif);font-weight:600;line-height:1.46;
-  font-size:max(16px,calc(var(--reading-scale,1) * clamp(16px,min(calc(var(--art-w) * .061),calc(var(--art-h) * .046)),32px)));
+  font-size:max(16px,calc(var(--reading-scale,1) * clamp(16px,min(calc(var(--art-w) * .061),calc(var(--art-h) * .043)),32px)));
   overscroll-behavior:contain;scrollbar-width:thin;
   text-align:center;white-space:pre-line;text-wrap:balance;overflow-wrap:anywhere;
   -webkit-text-stroke:.09em #fffdf1ed;paint-order:stroke fill;
@@ -34,3 +17,6 @@
 }
 .reader-art .reader-float[data-edge=top]{top:calc(50% - var(--art-h) * .46)}
 .reader-art .reader-float[data-edge=bottom]{bottom:calc(50% - var(--art-h) * .46)}
+.reader-art .reader-float[data-edge][data-margin=true]{max-height:calc(50cqh - var(--art-h) / 2 - 20px)}
+.reader-art .reader-float[data-edge=top][data-margin=true]{top:auto;bottom:calc(50% + var(--art-h) / 2 + 10px)}
+.reader-art .reader-float[data-edge=bottom][data-margin=true]{bottom:auto;top:calc(50% + var(--art-h) / 2 + 10px)}

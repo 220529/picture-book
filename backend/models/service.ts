@@ -142,9 +142,9 @@ export class ModelService {
       rewritePage(input, (prompt: string) => this.text.complete(group,prompt,2400)))
   }
 
-  restyle(input: TextInput, book: {pages:unknown[];cast:string}, style:string,design?:string) {
+  restyle(input: TextInput, book: {pages:unknown[];cast:string}, style:string,design?:string,onRetry?:(limit:number)=>void) {
     return this.withText(input, group =>
-      rewriteScenes(book,this.bookCompletion(group),style,design))
+      rewriteScenes(book,this.bookCompletion(group,undefined,onRetry),style,design))
   }
 
   condense(input: TextInput & {images:number}) {

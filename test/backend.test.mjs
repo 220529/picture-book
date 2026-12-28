@@ -47,6 +47,31 @@ test('自动绘制等本批全部落盘，间隔 3 秒自动续画，等待中�
   assert.equal(queue.progress('book'),undefined)
 })
 
+test('整批重试中远程失败计入批次进度，停止和本地写入异常仍暂停',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const mode of ['continue','stop','disk']){
+    const calls=[]
+    const queue=new DrawQueue({
+      dispatch(task,num){calls.push(num);return 'id'},
+      write(){return true},pause(){},finish(){},
+      fail(task,num,reason,rejected,proceed){assert.equal(proceed,true);return mode!=='disk'}
+    },{generate:async({prompt})=>{if(prompt==='1')throw Error('timeout');return 'image'}})
+    const pages=Array.from({length:21},(_,i)=>({num:i+1,prompt:String(i+1)}))
+    queue.start('book',1,provider,1,pages,true,undefined,true)
+    await nextTurn()
+    if(mode==='disk'){assert.equal(calls.length,1);continue}
+    assert.equal(queue.progress('book').batch.resting,true)
+    assert.equal(queue.progress('book').failed,1)
+    assert.equal(queue.progress('book').done,19)
+    assert.equal(calls.length,20)
+    if(mode==='stop')queue.stop('book')
+    t.mock.timers.tick(3000)
+    await nextTurn()
+    assert.equal(calls.length,mode==='stop'?20:21)
+    assert.equal(queue.progress('book'),undefined)
+  }
+})
+
 test('批次间停止或本批发生异常时不再发送剩余页',async t=>{
   t.mock.timers.enable({apis:['setTimeout']})
   for(const stop of [true,false]){

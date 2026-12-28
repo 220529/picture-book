@@ -68,14 +68,15 @@ export class DrawingStore {
     this.db.prepare("UPDATE draw_jobs SET state=? WHERE id=? AND state='running'").run(state, job)
   }
 
-  finish(job) {
+  finish(job,failed=false) {
     // 仍有 sending 说明本地提交失败，保持未关闭，交给下次启动核对文件。
     this.db.prepare(`UPDATE draw_jobs SET finished=?,state=CASE
       WHEN state!='running' THEN state
+      WHEN ? THEN 'failed'
       WHEN EXISTS (SELECT 1 FROM draw_pages WHERE job=? AND state!='saved') THEN 'interrupted'
       ELSE 'completed' END
       WHERE id=? AND finished IS NULL AND NOT EXISTS
-        (SELECT 1 FROM draw_pages WHERE job=? AND state='sending')`).run(Date.now(), job, job, job)
+        (SELECT 1 FROM draw_pages WHERE job=? AND state='sending')`).run(Date.now(), Number(failed), job, job, job)
   }
 
   // 图片指针、页面结果和离线导出标记必须同时提交。重画失败保留原图和原模型。
@@ -107,10 +108,10 @@ export class DrawingStore {
     return this.library.export(book)
   }
 
-  fail(job, num, reason, rejected) {
-    this.pause(job, 'failed')
+  fail(job, num, reason, rejected, proceed=false) {
+    if(!proceed)this.pause(job, 'failed')
     const book = this.record(job, num, rejected ? 'failed' : 'unknown', null, reason)
-    this.library.export(book)
+    return this.library.export(book)
   }
 
   keep(book, num, job) {

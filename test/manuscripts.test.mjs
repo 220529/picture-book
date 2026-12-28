@@ -45,6 +45,7 @@ test('两个同组分镜并行，第三本排队，切菜单可查，聊天独�
     const {manuscripts}=await f.api('home')
     assert.equal(calls,2)
     assert.deepEqual(manuscripts.map(m=>m.state),['queued','running','running'])
+    assert.deepEqual(manuscripts.map(m=>m.audience),[2,2,2])
     assert(!JSON.stringify(manuscripts).includes('草地'))
     assert(!JSON.stringify(manuscripts).includes(pixel))
     assert.equal((await f.api('chat',{textProvider:id,message:'你好'})).text,'可以接着写。')

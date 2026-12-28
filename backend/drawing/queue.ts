@@ -6,17 +6,20 @@ import type { DrawingStore } from './store.mjs'
 export const drawLimits = { default: 'auto', max: 20, total: 40 } as const
 const batchDelayMs = 3000
 
-export type Page = { num: number; prompt: string; image?: string | null }
+export type Page = { num: number; prompt: string; image?: string | null; error?:string|null }
 type Download = { first: number; bytes: number }
 type ActivePage = { num: number; started: number; bytes: number; first?: number }
 type Trial = { providerId: string; model: string; started: number; bytes?: number; first?: number }
 type Job = {
   id: string
   task: number
+  started: number
   provider: ImageProvider
   concurrency: number
   total: number
   done: number
+  failed: number
+  retry: boolean
   batch?: { end: number; timer?: ReturnType<typeof setTimeout> }
   pages: Page[]
   active: ActivePage[]
@@ -30,13 +33,16 @@ type ImageClient = Pick<ReturnType<typeof createImageClient>, 'generate' | 'tria
 
 type PageStore = Pick<DrawingStore, 'dispatch' | 'pause' | 'write' | 'fail' | 'finish'>
 
-// 页码升序入队，首图一定在同一机位的后续页前。等待时允许本批其他机位先画。
+// 参考页可能也在等更早的画面。尚未发出和正在绘制的页都要等，其他机位可先画。
 function readyIndex(job:Job){
   if(!job.scenes)return 0
-  const n=job.batch?job.batch.end-job.done-job.active.length:job.pages.length
+  const n=job.batch?job.batch.end-job.done-job.failed-job.active.length:job.pages.length
+  const waiting=new Set(job.active.map(page=>page.num))
   for(let i=0;i<n;i++){
-    const first=job.scenes.sources.get(job.pages[i]!.num)
-    if(!first||!job.active.some(page=>page.num===first))return i
+    const num=job.pages[i]!.num
+    const source=job.scenes.sources.get(num)
+    if(!source||!waiting.has(source))return i
+    waiting.add(num)
   }
   return -1
 }
@@ -47,7 +53,7 @@ function selectJob(jobs: Iterable<Job>, groups: Map<string, number>) {
   for (const job of jobs) {
     if (job.paused || !job.pages.length || job.active.length >= job.concurrency) continue
     // 同批内按可用名额补位。必须等本批全部落盘并经过间隔后，才放行下一批。
-    if (job.batch && job.done + job.active.length >= job.batch.end) continue
+    if (job.batch && job.done + job.failed + job.active.length >= job.batch.end) continue
     if ((groups.get(job.provider.id) ?? 0) >= job.provider.limit) continue
     if(next&&job.active.length>=next.job.active.length)continue
     const index=readyIndex(job)
@@ -73,7 +79,7 @@ export class DrawQueue {
     if (!job) return
     const { provider, active, paused, pages, concurrency, batch } = job
     return {
-      id, task: job.task, total: job.total, done: job.done, providerId: provider.id, model: provider.model,
+      id, task: job.task, started: job.started, total: job.total, done: job.done, failed: job.failed, providerId: provider.id, model: provider.model,
       active, paused, waiting: pages.length, concurrency,
       batch: batch && {
         current: Math.ceil(batch.end / drawLimits.max), total: Math.ceil(job.total / drawLimits.max), resting: !!batch.timer,
@@ -99,11 +105,11 @@ export class DrawQueue {
     else close()
   }
 
-  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[], automatic = true, scenes?:SceneReferences) {
+  start(id: string, task: number, provider: ImageProvider, concurrency: number, pages: Page[], automatic = true, scenes?:SceneReferences, retry=false) {
     this.assertIdle(id)
     if (!pages.length) throw new Notice('没有待画页面。')
     this.jobs.set(id, {
-      id, task, provider, concurrency, total: pages.length, done: 0, pages: [...pages], scenes, active: [], paused: false, controller: new AbortController(),
+      id, task, started: Date.now(), provider, concurrency, total: pages.length, done: 0, failed:0, retry, pages: [...pages], scenes, active: [], paused: false, controller: new AbortController(),
       batch: automatic && pages.length > drawLimits.max ? { end: drawLimits.max } : undefined,
     })
     this.pump()
@@ -125,7 +131,7 @@ export class DrawQueue {
     clearTimeout(job.batch?.timer)
     this.jobs.delete(job.id)
     try {
-      this.pages.finish(job.task)
+      this.pages.finish(job.task,job.failed>0)
     } catch {
       console.error('绘制记录未能关闭，请检查书库并重启服务。')
     }
@@ -179,23 +185,34 @@ export class DrawQueue {
     const { active, provider, controller, id, task } = job
     const progress: ActivePage = { num: page.num, started: Date.now(), bytes: 0 }
     active.push(progress)
+    let requesting=false
     try {
       const source=job.scenes?.sources.get(page.num)
       const reference=source&&job.scenes?.load(source)
-      const input=reference?{...provider,reference,prompt:page.prompt+'\n附图是同一场景的较早画面。沿用机位、地平线、固定地标和主体造型。按本页状态更新道具、角色和动作，去掉本页未出现的对象。'}:{...provider,prompt:page.prompt}
+      const input=reference?{...provider,reference,prompt:page.prompt+'\n附图是同一场景的较早画面。固定背景及构图以附图为准。沿用机位、地平线、固定地标和主体造型。背景不平移、不缩放、不旋转，若有道路，路沿、弯折处和保留的地面标记均留在原位。按本页状态更新道具、角色和动作，去掉本页未出现的对象。'}:{...provider,prompt:page.prompt}
+      requesting=true
       const image = await this.images.generate(input, controller,
         ({ first, bytes }: Download) => Object.assign(progress, { first, bytes }))
+      requesting=false
       if (!this.pages.write(task, id, page.num, image, token)) job.paused = true
       else job.done++
     } catch (error) {
-      job.paused = true
-      this.pages.fail(task, page.num, friendly(error), error instanceof ImageRejected)
+      // 手动确认的整批重试中，每页只尝试一次。停止、存储或导出故障始终阻止新请求。
+      const proceed=job.retry&&requesting&&!job.paused
+      job.failed++
+      if(!proceed)job.paused=true
+      try {
+        if(!this.pages.fail(task, page.num, friendly(error), error instanceof ImageRejected,proceed))job.paused=true
+      } catch(storageError) {
+        job.paused=true
+        throw storageError
+      }
     } finally {
       active.splice(active.indexOf(progress), 1)
       if (!active.length) {
         const { batch } = job
         if (job.paused || !job.pages.length) this.finish(job)
-        else if (batch && job.done === batch.end) {
+        else if (batch && job.done+job.failed === batch.end) {
           batch.timer = setTimeout(() => {
             if (job.paused || this.jobs.get(id) !== job) return
             batch.timer = undefined

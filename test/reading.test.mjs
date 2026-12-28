@@ -31,6 +31,8 @@ test('导出的网页脚本可离线翻页，最后一页能从头读',()=>{
   book.pages[0].image='first.png'
   const html=renderBook(book)
   assert.equal(book.pages.length,2)
+  assert.match(html,/grid-template-rows:auto minmax\(0,1fr\)/)
+  assert.doesNotMatch(html,/reader-tools:hover|translateY\(-100%\)|is-open/)
   assert.match(html,/<b>“你好！”<\/b>/)
   const classes={toggle(key,on){this[key]=on},contains(key){return !!this[key]}}
   const stages=[0,1].map(i=>({classList:{toggle(key,on){this[key]=on}},querySelector:()=>i===0?image:null}))
@@ -109,6 +111,13 @@ test('离线阅读无法读取像素时仍全图浮字，换位或手动切换�
   assert.equal(overlay.textContent,text.replace('\n\n','\n'))
   assert.equal(overlay.dataset.edge,'top')
   assert.equal(overlay.onclick,undefined)
+  overlay.scrollHeight=190
+  image.clientWidth=375
+  mode.onchange()
+  assert.equal(overlay.dataset.margin,'true')
+  image.clientWidth=1200
+  mode.onchange()
+  assert.equal(overlay.dataset.margin,'false')
   relocate.value='bottom'
   relocate.onchange()
   assert.equal(overlay.dataset.edge,'bottom')

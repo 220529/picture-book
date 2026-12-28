@@ -1,6 +1,7 @@
 import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react'
 import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
+import {designing} from '../features/bookTasks'
 import {Tasks,inProgress} from '../features/Tasks'
 
 import {discover} from '../shared/catalog'
@@ -55,7 +56,7 @@ export function LibraryApp(){
         setHome(state)
         discover(state)
         setError('')
-        if(state.jobs.length||state.tests?.length||state.manuscripts.some(inProgress))timer=setTimeout(load,2200)
+        if(state.jobs.length||state.tests?.length||state.manuscripts.some(inProgress)||state.designs?.some(designing))timer=setTimeout(load,2200)
       }catch(e){if(!disposed){setError(reason(e));timer=setTimeout(load,5000)}}
     }
     function wake(){if(document.visibilityState==='visible')refresh(n=>n+1)}

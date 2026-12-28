@@ -45,9 +45,11 @@ export function clearDraft(){
   draft.plan=undefined
   try{sessionStorage.removeItem(key)}catch{}
 }
-export function importStory(title:string,story:string,audience?:number){
+export function importStory(title:string,story:string,audience?:number,keepOriginal=false){
   const changed=draft.text.story!==story
   draft.text={...draft.text,...artPreferences(),title,story,...(audience!==undefined&&{audience})}
+  if(keepOriginal)draft.text.adapt=false
+  else if(changed)delete draft.text.adapt
   if(draft.choice)draft.choice={...draft.choice,...newFormat()}
   delete draft.submission
   if(changed){

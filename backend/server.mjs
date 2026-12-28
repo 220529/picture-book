@@ -27,7 +27,7 @@ export function build({root = storage, connect, sendToTrash} = {}) {
   const manuscripts = new Manuscripts(library.db,models)
   const books = new BookService(library, providers, queue)
   const server = createHttpServer(routes({preferences:preferences(root), library, books, providers, models, queue, chats, manuscripts}))
-  server.once('close', () => queue.whenIdle(() => manuscripts.whenIdle(() => library.db.close())))
+  server.once('close', () => books.whenDesignsDone(() => queue.whenIdle(() => manuscripts.whenIdle(() => library.db.close()))))
   return {server, library}
 }
 

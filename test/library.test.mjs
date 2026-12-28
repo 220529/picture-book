@@ -38,7 +38,7 @@ test('没有分镜时禁止用本地提示词预览、全书重写、保存或�
   const {id:textProvider}=await f.api('configure',{...config,kind:'text',model:'writer'})
   const raw={story:story.story,provider,textProvider}
   for(const [path,args] of [['plan',{}],['rewrite',{all:true}],['create',{}],['create',{count:2,draw:true}]]){
-    await assert.rejects(f.api(path,{...raw,...args}),/AI 写提示词/)
+    await assert.rejects(f.api(path,{...raw,...args}),/生成分镜/)
   }
   assert.deepEqual(requests,[])
   assert.deepEqual((await f.api('home')).shelf,[])
@@ -80,7 +80,7 @@ test('手工配置和页面增删共用 auth.json，Key 不进接口、数据库
   assert(!JSON.stringify(state).includes('fixture'))
   assert.equal((await f.send('/auth.json')).status,404)
   assert.deepEqual(f.db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(t=>t.name),
-    ['book_context','book_drawing','book_editions','book_folders','book_formats','book_references','books','draw_jobs','draw_pages','manuscript_trials','manuscripts','pages','pending_exports'])
+    ['book_context','book_drawing','book_editions','book_folders','book_formats','book_references','books','draw_jobs','draw_pages','edition_tasks','manuscript_trials','manuscripts','pages','pending_exports'])
   const {id}=await f.api('create',{...story,provider:'main',count:2,draw:true})
   await f.complete(id)
   assert.deepEqual(sent,Array(2).fill(['studio.invalid',config.key]))
@@ -311,17 +311,20 @@ test('39 页自动绘制只需提交一次，任务在两批间保持运行并�
   const {id:provider}=await f.api('configure',config)
   const {id}=await f.api('create',{...scenes(39),draw:true,provider,count:39,automatic:true,concurrency:20})
   const start=(await f.api('home')).jobs[0]
+  assert(Number.isFinite(start.started))
   assert.deepEqual(start.batch,{current:1,total:2,resting:false})
   first.resolve()
   await waitUntil(()=>f.db.prepare("SELECT COUNT(*) AS n FROM pages WHERE image IS NOT NULL").get().n===20)
   const {progress}=await f.api('book/'+id)
   assert.equal(progress.batch.resting,true)
+  assert.equal(progress.started,start.started)
   assert.equal(progress.waiting,19)
   assert.equal(calls.length,20)
   await delay(3000)
   await waitUntil(()=>calls.length===39)
   const active=(await f.api('home')).jobs[0]
   assert.equal(start.task,active.task)
+  assert.equal(active.started,start.started)
   assert.deepEqual(active.batch,{current:2,total:2,resting:false})
   second.resolve()
   const done=await f.complete(id)
@@ -616,7 +619,7 @@ test('AI 自主决定翻页位置，逐字保留故事，生成时复用已预�
   const writer=await f.api('configure',{...config,kind:'text',model:'writer'})
   const image=await f.api('configure',{...config,key:'image-fixture'})
   const manuscript={story:'小兔走到桥边。桥下传来哭声。小兔把红伞挪到小刺猬头上。',textProvider:writer.id,style:4}
-  await assert.rejects(f.api('plan',manuscript),/AI 写提示词/)
+  await assert.rejects(f.api('plan',manuscript),/生成分镜/)
   assert.equal(calls.length,0)
   const preview=await f.api('plan-ai',manuscript)
   assert.equal(preview.pages.length,2)
@@ -649,7 +652,7 @@ test('文本中转 502 不自动生成本地分镜，后续手动对话和 AI �
   const {id:textProvider}=await f.api('configure',{...config,kind:'text',model:'gpt-6-luna',reasoningEffort:'max',serviceTier:'fast'})
   const chat={textProvider,message:'你好'}
   const content={textProvider,story:'小兔看花。'}
-  await assert.rejects(f.api('plan',content),/AI 写提示词/)
+  await assert.rejects(f.api('plan',content),/生成分镜/)
   assert.equal(calls.length,0)
   for(const [path,body] of [['plan-ai',content],['chat',chat]]){
     await assert.rejects(f.api(path,body),error=>{
@@ -658,7 +661,7 @@ test('文本中转 502 不自动生成本地分镜，后续手动对话和 AI �
       return true
     })
   }
-  await assert.rejects(f.api('plan',content),/AI 写提示词/)
+  await assert.rejects(f.api('plan',content),/生成分镜/)
   assert.equal(calls.length,2)
   assert.equal((await f.api('chat',chat)).text,'你好！')
   assert.equal((await f.api('plan-ai',content)).pages[0].text,content.story)

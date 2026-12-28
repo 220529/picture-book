@@ -3,7 +3,7 @@ import type {BookFormat} from '../../../shared/bookFormat.ts'
 import type {StoryNote} from '../../../shared/storyReview.ts'
 import type {Pagination} from '../../../shared/pagination.ts'
 
-export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; reasoningEffort?:string; serviceTier?:string; planTokens?:number; issue?:string; needsKey:boolean}
+export type Service={discover?:boolean; id:string; name:string; base:string; model:string; limit:number; current:number; kind:'text'|'image'; shared?:boolean; protocol?:string; sceneScope?:string; reasoningEffort?:string; serviceTier?:string; planTokens?:number; issue?:string; needsKey:boolean}
 export type Drawing={format?:BookFormat;provider:string; model:string; concurrency:number; automatic?:boolean; size?:string; quality?:string}
 export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
 export type Manuscript=Art & Pagination & {title:string; story:string; style:number; cast?:string; adapt?:boolean}
@@ -31,14 +31,16 @@ export type Edition=Pick<Book,'id'|'style'> & {total:number; ready:number}
 export type Entry=Edition & {
   format?:BookFormat
   storyId:string; title:string; cover?:string; size?:string; layout?:string; audience?:number; provider?:string; model?:string; created:string
-  taskState:TaskState|null; reviewCount:number; exportPending:number; errors:number
+  taskState:TaskState|null; reviewCount:number; exportPending:number; errors:number; lastDrawn?:number|null
 }
 export type Transfer={started:number; bytes?:number}
-export type Job={id:string;total:number;done:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number;
+export type Job={id:string;started?:number;total:number;done:number;failed?:number; providerId:string; model:string; active:(Transfer&{num:number})[]; paused:boolean; waiting:number; concurrency:number;
   batch?:{current:number;total:number;resting:boolean}}
 export type Progress={jobs:Job[]; tests:(Transfer&{providerId:string;model:string})[]}
-export type ManuscriptTask={format?:BookFormat;size?:string;id:string;revision:number;provider?:string;model?:string;storyIssues?:number;adopted?:number;retrying?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
+export type ManuscriptTask={audience?:number|null;format?:BookFormat;size?:string;id:string;revision:number;provider?:string;model?:string;storyIssues?:number;adopted?:number;retrying?:number;title:string;state:'queued'|'running'|'ready'|'failed';created:number;started?:number;pages:number}
+export type DesignTask={id:string;source:string;started:number;draw:boolean;retrying:boolean;result:string|null;error:string|null}
 export type Home=Progress & {
+  designs?:DesignTask[]
   manuscripts:ManuscriptTask[]
   shelf:Entry[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]
   drawLimits:{max:number; default:string; total:number}; audiences:string[]; ageHints:string[]; defaultAudience:number
@@ -65,6 +67,3 @@ export async function api<T=void>(path:string,body?:unknown):Promise<T>{
 }
 export const imageUrl=(id:string,file:string)=>'/books/'+id+'/'+file
 export const reason=(e:unknown)=>e instanceof Error?e.message:'操作未完成，请稍后重试。'
-export function transferText(p:Transfer){
-  return (p.bytes?'已下载 '+(p.bytes/1e6).toFixed(2)+' MB':'等待图片')+' · '+Math.max(0,Math.floor((Date.now()-p.started)/1000))+' 秒'
-}

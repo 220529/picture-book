@@ -8,7 +8,11 @@ import {randomUUID} from 'node:crypto'
 import {fixture,config,reply,pixel,picture,reviewed} from './fixture.mjs'
 import {suggestPlan,prepareBook,rewritePage,rewriteBook} from '../backend/planning.mjs'
 import {pageStages} from '../backend/continuity.mjs'
-import {sceneSources,splitScene} from '../shared/scene.ts'
+import {sceneKey,sceneSources,splitScene} from '../shared/scene.ts'
+import {saveSceneChoice,sceneChoice} from '../frontend/src/shared/scenePreference.ts'
+import {prepareRetries} from '../frontend/src/features/bookTasks.ts'
+import {formats,frameFor} from '../shared/bookFormat.ts'
+import {testPrompt} from '../backend/story.mjs'
 import {DrawQueue} from '../backend/drawing/queue.ts'
 import {sceneReference,writeImage} from '../backend/books/files.mjs'
 
@@ -30,7 +34,7 @@ test('同一机位固定远近和左右，临时道具只在指定画面出现�
     return JSON.stringify(scene)
   })
   function check(pages){
-    assert.deepEqual([...sceneSources(pages)],[[2,1],[3,1]])
+    assert.deepEqual([...sceneSources(pages)],[[2,1],[3,2]])
     const [a,b,c,d]=pages.map(p=>p.prompt)
     assert.match(a,/地面平整/)
     assert.doesNotMatch(a,/狐狸|起跑线|粗树干/)
@@ -54,6 +58,55 @@ test('同一机位固定远近和左右，临时道具只在指定画面出现�
   })
   assert.equal(splitScene(edit.prompt).fixed,splitScene(plan.pages[0].prompt).fixed)
   assert.doesNotMatch(edit.prompt,/起跑线|错误站位/)
+})
+
+test('同一条路跨机位保持路形，候场和起跑按各自拍摄时刻展开，静止和到达不带起跑动作',async()=>{
+  const path='浅黄土路笔直穿过缓坡，两侧窄草带。'
+  const result={...scene,routes:[{pages:[1,2,3,4],path}],
+    pages:scene.pages.map((p,i)=>({...p,motion:[null,'ready','start',null][i]}))}
+  const plan=await suggestPlan(text,async request=>{
+    for(const phrase of ['routes','motion','保持直路','脚下这段路','只转头'])assert(request.includes(phrase))
+    return JSON.stringify(result)
+  })
+  const pages=prepareBook({...text,outline:plan.outline}).pages
+  const [a,b,c,d]=pages.map(p=>p.prompt)
+  for(const s of [a,b,c,d])assert.equal(splitScene(s).path,path)
+  assert.match(b,/脚尖朝向线另一侧/)
+  assert.match(c,/背向起跑线.*脚尖.*顺着前方第一段路.*侧背/)
+  for(const s of [a,d])assert.doesNotMatch(s,/起跑线|脚尖/)
+  assert.deepEqual([...sceneSources(pages)],[[3,2]])
+  const changed=await rewritePage({...pages[2],previous:pages[1],next:pages[3]},async req=>{
+    assert.match(JSON.parse(req.split('\n').at(-1)).stage,/笔直穿过缓坡/)
+    return '【路线】弯曲小道\n小兔后腿腾空。'
+  })
+  assert.equal(splitScene(changed.prompt).fixed,splitScene(c).fixed)
+  const newAngle={...result,pages:result.pages.map((p,i)=>i===2?{...p,motion:'forward'}:p)}
+  assert.match(pageStages(newAngle)[2],/躯干与脚尖顺着路面/)
+  assert.throws(()=>pageStages({...result,routes:[{pages:[1,2],path},{pages:[2],path}]}),/场景布局/)
+  assert.throws(()=>pageStages({...result,routes:[{pages:[0],path}]}),/场景布局/)
+  assert.throws(()=>pageStages({...result,pages:result.pages.map(p=>({...p,motion:'invalid'}))}),/场景布局/)
+})
+
+test('各种用途在图上文下也影响分镜、最终插画、单页改写、整书重写和独立试画',async()=>{
+  for(const [kind,rule] of [['screen',/横向展开场景/],['post',/小屏可辨/],['video',/平台操作区/],['print',/裁边和装订侧/],['custom',/纵向分层/]]){
+    const format=formats[kind]
+    const input={...text,size:frameFor(format),format,layout:'below'}
+    const complete=async request=>{
+      assert.match(request,rule)
+      return JSON.stringify(scene)
+    }
+    const plan=await suggestPlan(input,complete)
+    const revised=await rewriteBook({...input,outline:plan.outline},complete)
+    const single=await rewritePage({...plan.pages[0],size:input.size,format},async req=>{
+      assert.match(req,rule)
+      return '新的动作'
+    })
+    for(const p of [...plan.pages,...revised.edits,single,{prompt:testPrompt(input)}]){
+      assert.match(p.prompt,rule)
+      assert.equal(p.prompt.match(/【用途构图】/g).length,1)
+      if(kind!=='video')assert.doesNotMatch(p.prompt,/平台操作区/)
+    }
+  }
 })
 
 test('视角必须完整覆盖且不能重复，局部物件不能引用不存在的画面',()=>{
@@ -100,7 +153,7 @@ test('重新设计从书名和正文出发，保留页序画风，不继承旧�
   assert.deepEqual(calls,['/v1/responses'])
 })
 
-test('同场景参考首图仅在选择后发送，单页重画可沿用本书对应首图',async t=>{
+test('同场景仅在选择后发送参考图，单页重画可沿用本书对应插画',async t=>{
   const requests=[]
   const f=await fixture(t,async(url,key,body)=>{
     const edits=url.pathname.endsWith('/edits')
@@ -123,6 +176,106 @@ test('同场景参考首图仅在选择后发送，单页重画可沿用本书�
     assert.equal(requests.at(-1),expected)
   }
   assert.equal(requests.length,8)
+})
+
+test('旧书按上一幅重画只请求本页，拒绝跨页、整本或已失效的参考图',async t=>{
+  const calls=[]
+  const f=await fixture(t,async(url,key,body)=>{
+    calls.push({path:url.pathname,body:Buffer.from(body)})
+    return reply(picture)
+  })
+  const {id:provider}=await f.api('configure',config)
+  const {id}=await f.api('create',{...reviewed('见面。\n\n预备。\n\n起跑。'),provider,count:3,draw:true})
+  const {pages}=await f.complete(id)
+  const after=(await f.api('book/'+id)).task.id
+  const redraw={id,after,page:3,previousImage:pages[1].image}
+  for(const patch of [{page:1},{page:undefined},{previousImage:pages[0].image},{after:undefined},{useScenes:true}]){
+    await assert.rejects(f.api('draw',{...redraw,...patch}),/上一幅/)
+  }
+  assert.equal(calls.length,3)
+  await f.api('draw',redraw)
+  const book=await f.complete(id)
+  assert.equal(calls.length,4)
+  assert.match(calls[3].path,/images\/edits$/)
+  assert(calls[3].body.includes('测试分镜 3'))
+  assert(!calls[3].body.includes('测试分镜 2'))
+  assert(calls[3].body.includes('固定背景及构图以附图为准'))
+  assert(calls[3].body.includes(Buffer.from(pixel,'base64')))
+  assert.equal(book.pages[2].prompt,pages[2].prompt)
+  assert.notEqual(book.pages[2].image,pages[2].image)
+  assert.deepEqual(book.pages.slice(0,2),pages.slice(0,2))
+  await writeFile(join(f.library.directory(id),pages[1].image),'不完整的图片')
+  await assert.rejects(f.api('draw',{...redraw,after:(await f.api('book/'+id)).task.id}),/未发送/)
+  assert.equal(calls.length,4)
+})
+
+test('同景偏好绑定服务地址、接口、分组和模型，重试沿用偏好，服务变动时不发图',async t=>{
+  const local=new Map(),requests=[]
+  globalThis.window=new EventTarget()
+  globalThis.localStorage={getItem:key=>local.get(key),setItem:(key,v)=>local.set(key,v),removeItem:key=>local.delete(key)}
+  t.after(()=>{delete globalThis.window;delete globalThis.localStorage})
+  const f=await fixture(t,async url=>{requests.push(url.pathname);return reply(picture)})
+  const {id:provider}=await f.api('configure',config)
+  const current=async()=>(await f.api('home')).imageProviders.find(p=>p.id===provider)
+  const group=await current()
+  const useScenes=sceneKey(group.sceneScope,config.model)
+  assert(useScenes)
+  assert.equal(sceneChoice(group,config.model),undefined)
+  assert.equal(saveSceneChoice(useScenes,true),true)
+  assert.equal(sceneChoice(group,config.model),useScenes)
+  assert.equal(sceneChoice(group,'other'),undefined)
+  assert.doesNotMatch(JSON.stringify([...local]),/studio.invalid|fixture/)
+  const {id:other}=await f.api('configure',{...config,name:'备用'})
+  const another=(await f.api('home')).imageProviders.find(p=>p.id===other)
+  assert.equal(sceneChoice(another,config.model),undefined)
+  const {outline}=await suggestPlan(text,async()=>JSON.stringify(scene))
+  const {id}=await f.api('create',{...text,outline,provider})
+  await f.api('draw',{id,page:1,useScenes})
+  await f.complete(id)
+  await f.restart()
+  const home=await f.api('home')
+  const {items}=await prepareRetries(home.shelf,home,f.api)
+  assert.equal(items[0].input.useScenes,useScenes)
+  await f.api('draw',items[0].input)
+  await f.complete(id)
+  assert.equal(requests.length,4)
+  assert.equal(requests.filter(s=>s.endsWith('/edits')).length,2)
+  await assert.rejects(f.api('draw',{id,page:2,useScenes,model:'other'}),/图片服务或模型已变化/)
+  for(const patch of [{protocol:'gemini'},{base:'https://studio.invalid/elsewhere',protocol:'images'}]){
+    await f.api('configure',{id:provider,...config,...patch})
+    assert.equal(sceneChoice(await current(),config.model),undefined)
+    await assert.rejects(f.api('draw',{id,page:2,useScenes}),/图片服务或模型已变化/)
+    await assert.rejects(f.api('create',{...text,outline,provider,useScenes,draw:true,count:4}),/图片服务或模型已变化/)
+  }
+  assert.equal(requests.length,4)
+  assert.equal((await f.api('home')).shelf.length,1)
+  assert.equal(saveSceneChoice(useScenes,false),true)
+  assert.equal(sceneChoice(group,config.model),undefined)
+})
+
+test('连续三幅逐幅承接，返回原机位用首幅，机位切换和缺页不串图',async()=>{
+  const pages=['窗边','窗边','窗边','门外','窗边','窗边',''].map((layout,i)=>({
+    num:i+1,prompt:layout?'【场景布局】'+layout+'\n【本页状态】'+(i+1):'无布局'
+  }))
+  const sources=sceneSources(pages)
+  assert.deepEqual([...sources],[[2,1],[3,2],[5,1],[6,5]])
+  assert.equal(sceneSources(pages,n=>n!==2).get(3),1)
+  assert.equal(sceneSources(pages,n=>n>1).get(5),2)
+  const sent=[],saved=new Set(),hold=Promise.withResolvers()
+  const queue=new DrawQueue({
+    dispatch(task,n){sent.push(n);return String(n)},
+    write(task,id,n){saved.add(n);return true},finish(){}
+  },{generate:async({prompt})=>prompt===pages[0].prompt?hold.promise:'ok'})
+  const loaded=[]
+  queue.start('book',1,{id:'service',limit:7},7,pages,true,{sources,load:n=>{loaded.push([n,saved.has(n)]);return 'image'}})
+  await tick()
+  assert.deepEqual(sent,[1,4,7])
+  hold.resolve('ok')
+  await tick()
+  assert.equal(sent.length,pages.length)
+  assert.deepEqual(loaded.map(([n])=>n).sort(),[1,1,2,5])
+  assert(loaded.every(([,ready])=>ready))
+  assert.equal(queue.progress('book'),undefined)
 })
 
 test('场景首图只从对应页读取，不读取其他页、软链接、残缺图或超过 4 MB 的文件',async t=>{

@@ -39,7 +39,7 @@ export function renderBook(book,editions=[],storyId='') {
 <title>${esc(book.title)}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fffdf6;color:#303d36;font:600 20px/1.55 'Songti SC',serif}
-main{display:grid;grid-template-rows:minmax(0,1fr);height:100dvh;text-align:center}
+main{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;text-align:center}
 header{display:flex;align-items:center;justify-content:center;position:relative;gap:16px;padding:6px 2vw;background:#fffdf6}
 footer{position:fixed;inset:50% 10px auto;display:flex;justify-content:space-between;pointer-events:none}
 footer button{pointer-events:auto;background:#142221aa;width:42px;height:42px;padding:0;font:30px/1 system-ui}
@@ -102,8 +102,13 @@ figure{overflow:hidden;isolation:isolate}
 .large footer,.large p,.large .enlarge,body:not(.large) #zoom{display:none}
 .large header{display:flex;background:transparent}
 .large header a,.large header span,.large small{display:none}.large nav{pointer-events:auto}
-.large main{display:block;background:#101713}
-.large section.open{display:block}.large figure{height:100dvh}
+.large main{background:#101713}
+.large section.open{display:block}.large figure{height:100%}
+.reader-tools{min-width:0}
+header.reader-bar{justify-content:flex-start;height:auto;gap:8px}
+header.reader-bar a,header.reader-bar nav{position:static}
+header.reader-bar nav{margin-left:auto;flex-wrap:wrap;justify-content:flex-end}
+header.reader-bar span{flex-shrink:1;min-width:0}
 ${readerOverlay}
 </style><main><div class="reader-tools"><header class="reader-bar"><a id="shelf" hidden href="/#shelf">‹ 书架</a><span>${esc(book.title)}</span><small aria-live="polite"></small><nav>${picker}${mode}${fonts}<select id="placement" aria-label="全书浮字位置"><option value="top">全书靠上</option><option value="bottom">全书靠下</option><option value="auto">自动避让</option></select><select id="relocate" aria-label="本页浮字位置"><option value="">本页随全书</option><option value="top">本页靠上</option><option value="bottom">本页靠下</option><option value="auto">本页自动</option></select><button id="zoom">看大图</button><button id="full">全屏</button></nav></header></div>${body}
 <footer><button id="prev" aria-label="上一页">‹</button><button id="next" aria-label="下一页">›</button></footer></main>
@@ -133,12 +138,6 @@ if(face&&scaleMenu){
  applyTypography()
 }
 const mode=document.querySelector('#mode')
-const tools=document.querySelector('.reader-tools')
-document.onclick=e=>{
- if(e.target.closest('.reader-bar,button'))return
- if(window.matchMedia('(pointer: coarse)').matches||e.pointerType==='touch')tools.classList.toggle('is-open')
- else tools.classList.remove('is-open')
-}
 ${validPositions.toString()}
 ${positionsFor.toString()}
 ${savePositions.toString()}
@@ -178,7 +177,6 @@ const bookmark='reading:'+location.pathname
 let i=Number(location.hash.slice(2))-1
 if(!location.hash)try{i=Number(localStorage.getItem(bookmark))-1}catch{}
 function go(n){
- tools?.classList?.remove('is-open')
  i=Number.isInteger(n)&&n>=0&&n<pages.length?n:0
  pages.forEach((s,j)=>s.classList.toggle('open',i===j))
  zoom.hidden=!pages[i].querySelector('img')
@@ -251,6 +249,7 @@ function placeButton(){
    if(!spots.length){
      overlay.dataset.edge=position==='bottom'?'bottom':'top'
      overlay.textContent=text.replace(/\\n+/g,'\\n')
+     overlay.dataset.margin=String(top>height*.4+24&&overlay.scrollHeight>height*.4+1)
    }else{
      delete overlay.dataset.edge
      const s=spots[0]

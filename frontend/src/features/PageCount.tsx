@@ -31,7 +31,7 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
     <Space wrap size={[10,6]}>
       <strong>正文页数</strong>
       <Segmented aria-label="分页方式" value={fixed?'fixed':'auto'}
-        options={[{label:'AI 自动',value:'auto'},{label:'指定页数',value:'fixed'}]}
+        options={[{label:'按情节分页',value:'auto'},{label:'指定页数',value:'fixed'}]}
         onChange={v=>change(v==='fixed'?12:undefined)}/>
       {fixed&&<>
         <InputNumber aria-label="指定正文页数" value={total||null} style={{width:100}} suffix="页"
@@ -44,7 +44,7 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
     <Space wrap size={[10,6]}>
       <strong>共读文字</strong>
       <Segmented aria-label="共读文字" value={adapt?'adapt':'original'}
-        options={[{label:'按情节讲述',value:'adapt'},{label:'保留原文',value:'original'}]}
+        options={[{label:'适龄改写',value:'adapt'},{label:'保留原文',value:'original'}]}
         onChange={v=>onChange({adapt:v==='adapt'})}/>
     </Space>
     <div className="hint" aria-live="polite">
@@ -62,8 +62,8 @@ export function PageCount({text,units,issue,spread,print,onChange,target,apply,r
           </Button>
           {pageEnds&&<Button size="small" type="link" onClick={()=>change(total)}>解除锁定</Button>}
         </>}
-        {pageEnds?'沿用已锁定的翻页点。':'先理清故事线，按关键情节安排翻页。'}
-        {adapt?'再按年龄写共读稿，精简重复描写，保留原文可对照。':'逐字保留原文。'}
+        {pageEnds?'沿用已锁定的翻页点。':fixed?'AI 在指定页数内按情节安排翻页。':'AI 通读故事，按情节转折决定页数，每幅画讲一个关键瞬间。'}
+        {adapt?'按年龄改写成共读稿，保留原稿供对照。':'正文逐字保留，长段落可能需要滚动阅读。'}
         {spread?(print?'每幅占左右两页，印刷另加 1 页扉页。':'每幅占左右两页，可导出整幅和单页。'):print?'封面、扉页另计。':''}
       </>}
     </div>

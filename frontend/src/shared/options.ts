@@ -4,7 +4,7 @@ export function editionOptions(versions:Edition[]){
   return versions.map((v,i)=>{
     const duplicate=versions.some(other=>other.id!==v.id&&other.style===v.style)
     const name=v.style.split('，')[0]+(duplicate?' · '+(i+1):'')
-    return {value:v.id,label:name+(v.ready!==v.total?'（'+v.ready+'/'+v.total+' 页）':'')}
+    return {value:v.id,label:name+(v.ready!==v.total?'（'+v.ready+'/'+v.total+' 幅）':'')}
   })
 }
 export function groupShelf(books:Entry[]){
@@ -36,7 +36,7 @@ export function shelfStatus(book:Entry,job?:Job):{state:string;label:string;colo
   if(done&&book.errors)return warning('重画未完成')
   if(done)return {state:'已完成',label:'开始阅读',color:'success',read:true}
   const state=book.taskState==='stopped'?'已停止':book.taskState==='failed'?'绘制暂停':book.ready?'待续画':'草稿'
-  return {state,label:book.ready||book.taskState?'继续配图':'查看分页',color:'default'}
+  return {state,label:book.ready||book.taskState?'继续配图':'查看草稿',color:'default'}
 }
 
 export function initialDrawing(data:Home,saved?:Drawing):Drawing{

@@ -48,6 +48,8 @@ export class Library {
         JOIN draw_jobs j ON j.id=a.job AND j.book=q.book WHERE q.book=b.id ORDER BY q.num LIMIT 1),d.size) AS size,count(*) AS total,count(p.image) AS ready,count(p.error) AS errors,
       (SELECT image FROM pages WHERE book=b.id AND image IS NOT NULL ORDER BY num LIMIT 1) AS cover,
       (SELECT state FROM draw_jobs WHERE book=b.id ORDER BY id DESC LIMIT 1) AS taskState,
+      (SELECT max(a.finished) FROM draw_pages a JOIN draw_jobs j ON j.id=a.job
+        WHERE j.book=b.id AND a.state='saved') AS lastDrawn,
       (SELECT count(*) FROM draw_pages a JOIN draw_jobs j ON j.id=a.job
         WHERE j.book=b.id AND a.state='unknown' AND a.reviewed IS NULL) AS reviewCount,
       EXISTS(SELECT 1 FROM pending_exports WHERE book=b.id) AS exportPending
@@ -184,7 +186,7 @@ export class Library {
       book.outline.pages.some((p,i)=>p.end!==pages[i]?.end||p.reading!==pages[i]?.reading))
       throw new Notice('正文或分页已变化，请重新分镜后再生成。')
   }
-  create({title,source,original,setting,style,cast,pages,audience,layout,format},drawing,draw=false,reference,storyId,manuscript,accepted=[]){
+  create({title,source,original,setting,style,cast,pages,audience,layout,format},drawing,draw=false,reference,storyId,manuscript,accepted=[],editionTask){
     const id=randomUUID()
     const name=prepareFolder(this.folder,{id,title:storyId?title+' · '+style.split('，')[0]:title})
     const task=this.transaction(()=>{
@@ -192,6 +194,8 @@ export class Library {
       if(original||setting)this.db.prepare('INSERT INTO book_context(book,original,setting) VALUES(?,?,?)').run(id,original??null,setting?JSON.stringify(setting):null)
       if(format)this.db.prepare('INSERT INTO book_formats(book,spec) VALUES(?,?)').run(id,JSON.stringify(format))
       if(storyId)this.db.prepare('INSERT INTO book_editions(book,story) VALUES(?,?)').run(id,storyId)
+      // 与新版和可选的绘制任务一起提交。重启时可区分设计中断和已进入绘制队列。
+      if(editionTask)this.db.prepare('UPDATE edition_tasks SET result=? WHERE id=?').run(id,editionTask)
       if(reference)this.db.prepare('INSERT INTO book_references VALUES(?,?)').run(id,reference)
       this.db.prepare('INSERT INTO book_folders VALUES(?,?)').run(id,name)
       if(drawing)this.saveDrawing(id,drawing)

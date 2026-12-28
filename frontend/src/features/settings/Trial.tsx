@@ -1,3 +1,4 @@
+import {formatDuration} from '../../shared/elapsed'
 import {TrialStatus} from '../../shared/TrialStatus'
 import {useState} from 'react'
 import {Alert,App,Button,ConfigProvider,Input,Select,Upload} from 'antd'
@@ -46,7 +47,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
       const image=upload&&reference?await readReference(reference):undefined
       const output=await api<Trial>('test',{...input,model:picked.trim(),style,...art,prompt,reference:image})
       setResult(output)
-      setStatus(`试画成功 · ${picked} · ${output.total} 秒 · ${(output.bytes/1e6).toFixed(2)} MB`)
+      setStatus(`试画成功 · ${picked} · ${formatDuration(output.total,2)} · ${(output.bytes/1e6).toFixed(2)} MB`)
     }catch(e){setStatus('');setError(reason(e))}
     finally{setBusy(undefined);onBusy?.(false)}
   }
