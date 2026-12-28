@@ -7,6 +7,7 @@ import {age,saveAge,textChoice,rememberText,newDrawing,rememberDrawing} from '..
 import {artPreferences,rememberArt} from '../shared/artPreferences'
 import {planBudget,retryLimits} from '../../../shared/planLimits'
 import {storyNeedsReview} from '../../../shared/storyReview'
+import {writingHint} from '../../../shared/storyLength'
 import {Pages,PromptInfo} from '../shared/Pages'
 import {PlanInfo,StoryReview,Storyline} from './StoryReview'
 import {UsageInfo} from '../shared/UsageInfo'
@@ -114,7 +115,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
   const preview=currentPreview(plan,text,drawing.size,drawing.format)
   const needsReview=!!preview&&storyNeedsReview(preview)
   const [error,setError]=useState(saved?.error??'')
-  const [storySources,setStorySources]=useState<{sources?:StorySource[];searched?:boolean}>()
+  const [storySources,setStorySources]=useState<{text:string;sources?:StorySource[];searched?:boolean}>()
   const [retryLimit,setRetryLimit]=useState<number>()
   const [saving,setSaving]=useState(false)
   const filled=!!text.story.trim()
@@ -203,7 +204,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         await submit()
       }
     }catch(e){
-      if(snapshot===draft.text)setError((writing?'AI 写作未完成。':plan?'本次生成未完成，已保留上次的分镜和提示词。':'分镜未完成，故事已保留。')+reason(e))
+      if(snapshot===draft.text)setError((writing?'没能填入故事正文。':plan?'本次生成未完成，已保留上次的分镜和提示词。':'分镜未完成，故事已保留。')+reason(e))
     }finally{setTask(undefined)}
   }
   async function rewriteAll(){
@@ -358,11 +359,16 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
         <Field label="书名" action={!saved&&<Button type="link" size="small" onClick={example}>填入小故事</Button>}>
           <Input aria-label="书名" maxLength={60} value={text.title} placeholder="输入书名，留空自动起名" onChange={e=>update({title:e.target.value})}/>
         </Field>
-        <Field label="故事原文" action={hasText&&!filled&&<Button type="link" disabled={!text.title.trim()||!writer.textModel} loading={task==='write'} onClick={()=>ai('write')}>按书名写故事</Button>}>
-          <Input.TextArea aria-label="故事原文" value={text.story} showCount={{formatter:({count})=>wordCount(text.story)+' 字 · '+count+' 个字符（含空格和换行）'}}
+        <Field label="故事正文" action={hasText&&!filled?
+          <Button type="link" disabled={!text.title.trim()||!writer.textModel} loading={task==='write'} onClick={()=>ai('write')}>
+            {task==='write'?'正在找故事…':'按书名找故事'}
+          </Button>:storySources?.text===text.story&&<Space className="story-info" wrap>
+            <span className="hint">AI 讲述</span>
+            <StorySources sources={storySources.sources} searched={storySources.searched}/>
+          </Space>}>
+          <Input.TextArea aria-label="故事正文" value={text.story} showCount={{formatter:({count})=>wordCount(text.story)+' 字 · '+count+' 个字符（含空格和换行）'}}
             styles={{textarea:{fontSize:15,lineHeight:1.5}}} status={tooLong?'error':undefined} autoSize={{minRows:10,maxRows:16}}
-            placeholder="从前，在山脚下有一座小屋……" onChange={e=>update({story:e.target.value})}/>
-          <StorySources sources={storySources?.sources} searched={storySources?.searched}/>
+            placeholder={hasText?"粘贴故事正文，或填写书名后点「按书名找故事」":"粘贴故事正文"} onChange={e=>update({story:e.target.value})}/>
           {tooLong&&<p className="error">全文已保留。每册最多 6000 个字符，请按章节分册后再分镜。</p>}
         </Field>
         <PageCount text={text} units={units} spread={spread} print={!!drawing.format&&capabilities(drawing.format).print} issue={issue} onChange={update}
@@ -375,9 +381,9 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
             update({story})
           }:undefined}/>
         {hasText&&<p className="hint" id="story-planning">
-          {filled?'分镜':'写作'} · {filled?choice.textModel:writer.textModel}
+          {filled?'分镜':'找故事'} · {filled?choice.textModel:writer.textModel}
           <UsageInfo>
-            {filled?'将故事和插画要求发给文本服务，先梳理故事线，再按情节分镜、安排共读文字和画面。写完不会自动生图。':'仅凭书名无法核实具体译本，需要逐字保留时请粘贴原文。'}
+            {filled?'将故事和插画要求发给文本服务，先梳理故事线，再按情节分镜、安排共读文字和画面。写完不会自动生图。':writingHint(text.audience)+' AI 会用自己的话讲述。需要逐字保留时请粘贴原文。'}
             {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'达到长度限制时提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
           </UsageInfo>
         </p>}

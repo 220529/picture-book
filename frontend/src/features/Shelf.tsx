@@ -1,24 +1,16 @@
 import {useState} from 'react'
-import {Button,Card,Checkbox,Empty,Input,Progress,Segmented,Select,Space,Tag} from 'antd'
-import {DeleteOutlined,ArrowRightOutlined,PlusOutlined,SearchOutlined,CommentOutlined} from '@ant-design/icons'
+import {Button,Card,Checkbox,Empty,Input,Segmented,Select,Space,Tag} from 'antd'
+import {DeleteOutlined,ArrowRightOutlined,LoadingOutlined,PlusOutlined,SearchOutlined,CommentOutlined} from '@ant-design/icons'
 import {imageUrl,type Home} from '../api'
-import {editionOptions,groupShelf,shelfStatus} from '../shared/options'
+import {BookInfo} from './BookInfo'
+import {bookTime,labels,shelfBooks} from './shelfBooks'
 import {ManuscriptRows} from './Tasks'
 import {kinds,names} from '../../../shared/bookFormat'
 import {PurposeTag} from '../shared/PurposeTag'
-import {layouts,shelfPurpose} from '../shared/artPreferences'
-import {bookmark,lastEdition} from '../shared/reading'
+import {bookmark} from '../shared/reading'
 import {Picture} from '../shared/Picture'
 import {ReadButton} from './ReadButton'
 import {BatchDelete} from './BatchDelete'
-
-function labels(book:Home['shelf'][number]){
-  const layout=book.layout==='side'?'图上文下':layouts[book.layout??'']
-  return [
-    {name:book.style.split('，')[0],title:'插画风格 · '+book.style},
-    {name:layout,title:'图文排版 · '+layout}
-  ].filter(item=>item.name)
-}
 
 export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
   const {jobs,shelf}=data
@@ -26,7 +18,6 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
   const [query,search]=useState('')
   const [filter,choose]=useState('全部')
   const [purpose,setPurpose]=useState('全部用途')
-  const [selected,pick]=useState<Record<string,string>>({})
   const [batch,setBatch]=useState(false)
   const [checked,select]=useState<string[]>([])
   function toggle(id:string){
@@ -36,29 +27,14 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
     select([])
     setBatch(active)
   }
-  const stories=groupShelf(shelf)
+  const {cards,available}=shelfBooks(data,{filter,purpose,query})
   const filtering=!!query||filter!=='全部'||purpose!=='全部用途'
-  const keyword=query.trim().toLowerCase()
-  const matches=stories.flatMap(versions=>{
-    const story=versions[0]!.storyId
-    const choices=versions.map(book=>{
-      const job=jobs.find(j=>j.id===book.id)
-      return {book,job,status:shelfStatus(book,job)}
-    }).filter(({book,status})=>(purpose==='全部用途'||purpose===shelfPurpose(book.size,book.format).name)&&
-      (filter==='全部'||(filter==='可阅读'?status.read:!status.read))&&
-      (!keyword||[book.title,shelfPurpose(book.size,book.format).title,...labels(book).map(t=>t.name)].some(value=>value.toLowerCase().includes(keyword))))
-    const last=versions.length>1?lastEdition(story):null
-    const entry=choices.find(x=>x.book.id===selected[story])??choices.find(x=>x.job)
-      ??choices.find(x=>x.status.read&&x.book.id===last)??choices.find(x=>x.status.read)??choices.at(-1)
-    return entry?[{...entry,story,versions:choices.map(x=>x.book)}]:[]
-  })
-  const available=matches.filter(m=>!m.job&&m.book.taskState!=='running').map(m=>m.book)
   return <>
     <section className="banner">
       <div><h1>今天，读个故事吧</h1>
-        <p>把你写下的故事，变成一本可以一起翻读的绘本。</p>
+        <p>把喜欢的故事，做成一本和孩子一起读的绘本。</p>
         <Space wrap><Button type="primary" icon={<PlusOutlined/>} href="#new">制作新绘本</Button>
-          <Button type="text" icon={<CommentOutlined/>} href="#chat">和 AI 写故事</Button></Space>
+          <Button type="text" icon={<CommentOutlined/>} href="#chat">找故事</Button></Space>
       </div>
     </section>
     {!!data.manuscripts.length&&<Card className="task-title" title={'创作中的书稿 · '+data.manuscripts.length}>
@@ -67,9 +43,9 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
     <section className="shelf-books">
     <div className="shelf-tools">
       <div className="shelf-title">
-        <h2>我的绘本 <small>{filtering?matches.length+' / ':''}{stories.length} 本</small></h2>
+        <h2>我的绘本 <small>{filtering?cards.length+' / ':''}{shelf.length} 本</small></h2>
         {batch?<BatchDelete books={available} ids={checked} select={select} close={()=>setMode(false)} refresh={refresh}/>:
-          !!shelf.length&&<Button icon={<DeleteOutlined/>} disabled={!matches.length} onClick={()=>setMode(true)}>批量删除</Button>}
+          !!shelf.length&&<Button icon={<DeleteOutlined/>} disabled={!cards.length} onClick={()=>setMode(true)}>批量删除</Button>}
       </div>
       {(!!shelf.length||filtering)&&<div className="shelf-filters">
         <Segmented block aria-label="绘本状态" options={['全部','可阅读','制作中']} value={filter} onChange={v=>{select([]);choose(v)}}/>
@@ -79,38 +55,43 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
           onChange={e=>{select([]);search(e.target.value)}}/>
       </div>}
     </div>
-    {!!jobs.length&&<p className="hint">同时绘制 {jobs.reduce((n,j)=>n+j.active.length,0)} / {data.drawLimits.total} 张</p>}
-    <div className="grid">
-      {matches.map(({book:b,job,status,story,versions})=>{
+    {batch?<p className="hint shelf-note">全选只勾选当前列表中可删除的绘本。</p>:
+      !!jobs.length&&<p className="hint shelf-note">同时绘制 {jobs.reduce((n,j)=>n+j.active.length,0)} / {data.drawLimits.total} 张</p>}
+    <div className="grid shelf-grid">
+      {cards.map(({book:b,job,status,blocked})=>{
         const done=b.ready===b.total
         const {state,label,color,read}=status
         const href='#book/'+b.id
         const page=read&&bookmark(b.id,b.total)
         const group=data.imageProviders.find(p=>p.id===b.provider)
-        const blocked=!!job||b.taskState==='running'
         const marked=batch&&!blocked&&checked.includes(b.id)
         return <Card key={b.id} className={'book-card'+(marked?' marked':'')} hoverable
           cover={b.cover?<Picture src={imageUrl(b.id,b.cover)} alt={b.title+'封面'} href={href}/>:
             <a className={'cover paper paper-'+(b.title.charCodeAt(0)%3)} href={href}>
               <span>{b.title}</span><img src="/logo.svg" alt=""/>
             </a>}>
-          {batch&&<Checkbox className="book-check" checked={marked} disabled={blocked}
-            title={blocked?'绘制尚未结束，暂不可删除':undefined} aria-label={'选择《'+b.title+'》'+b.style.split('，')[0]}
+          {batch&&<Checkbox className="book-check" checked={marked} disabled={!!blocked}
+            title={blocked?blocked+'，暂不可删除':undefined} aria-label={'选择《'+b.title+'》 · '+bookTime(b.created)}
             onChange={()=>toggle(b.id)}/>}
-          <div className="row"><h3><a tabIndex={batch?-1:0} href={href}>{b.title}</a></h3><Tag color={color}>{state}</Tag></div>
-          {versions.length>1&&<Select aria-label={b.title+'的画风'} style={{width:'100%',marginTop:10}} value={b.id}
-            options={editionOptions(versions)} onChange={id=>{select(ids=>ids.filter(key=>key!==b.id));pick({...selected,[story]:id})}}/>}
+          <div className="shelf-heading">
+            <h3><a title={b.title} tabIndex={batch?-1:0} href={href}>{b.title}</a></h3>
+            <BookInfo book={b} job={job} provider={group?.name}/>
+            <Tag color={color} title={state} icon={job?<LoadingOutlined spin/>:undefined}>
+              {job?(job.paused?'等待已发请求':job.batch?.resting?'批次间隔':job.active.length?'绘制中':'排队中'):state}
+            </Tag>
+          </div>
           <div className="book-tags"><PurposeTag format={b.format} size={b.size}/>{labels(b).map(tag=><Tag key={tag.title} title={tag.title} variant="filled">{tag.name}</Tag>)}</div>
-          <p className="hint">{job?(group?.name||'原分组已删除')+' · '+b.model:(b.audience!==undefined?data.audiences[b.audience]+' · ':'')+(versions.length>1?versions.length+' 个版本 · ':'')+new Date(b.created).toLocaleDateString('zh-CN')}</p>
-          {job&&<Progress size="small" percent={Math.floor(100*job.done/job.total)} showInfo={false}/>}
+          <p className="hint book-date">{b.audience!=null&&data.audiences[b.audience]+' · '}
+            <time dateTime={b.created} title="创建时间">{bookTime(b.created)}</time>
+          </p>
           <div className="row foot"><span>{b.format?.spread?b.total*2+' 页 · '+b.ready+' / '+b.total+' 幅':done?b.total+' 页':b.ready+' / '+b.total+' 页已配图'}</span>
-            {read?<ReadButton id={b.id} storyId={story} disabled={batch} onClose={()=>reread(n=>n+1)}
+            {batch?<span className="batch-state">{blocked||(marked?'已选中':'点击选择')}</span>:read?<ReadButton id={b.id} storyId={b.storyId} onClose={()=>reread(n=>n+1)}
               label={page?'接着读 · 第 '+page+(b.format?.spread?' 幅':' 页'):label}/>:
               <Button type="link" tabIndex={batch?-1:0} href={href}>{label}<ArrowRightOutlined/></Button>}</div>
         </Card>
       })}
       {!shelf.length&&!data.manuscripts.length&&<Empty description="还没有绘本，试着写下第一个故事吧" image={Empty.PRESENTED_IMAGE_SIMPLE}/>}
-      {!!shelf.length&&!matches.length&&<Empty description="没有符合条件的绘本" image={Empty.PRESENTED_IMAGE_SIMPLE}>
+      {!!shelf.length&&!cards.length&&<Empty description="没有符合条件的绘本" image={Empty.PRESENTED_IMAGE_SIMPLE}>
         <Button onClick={()=>{search('');choose('全部');setPurpose('全部用途')}}>查看全部</Button>
       </Empty>}
     </div>

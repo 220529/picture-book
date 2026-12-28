@@ -1,7 +1,7 @@
 import {withSetting,withoutSetting} from '../shared/visualSetting.ts'
 import {audienceSetting,settingGuide,settingSchema,checkedSetting} from './setting.mjs'
-import {perspective,stageGuide,stageSchema,pageStages} from './continuity.mjs'
-import {splitScene} from '../shared/scene.ts'
+import {perspective,stageGuide,stageSchema,pageStages,sleepingRoles} from './continuity.mjs'
+import {splitScene,stateLine} from '../shared/scene.ts'
 import {Notice} from './errors.ts'
 import {imageOptions} from './provider.mjs'
 import {reviewStory} from '../shared/storyReview.ts'
@@ -33,7 +33,7 @@ export function checkedPrompt(prompt,setting=undefined){
 }
 const continuity='只画本页真实在场的角色。对每个登场角色，重复写清其固定的体型、毛色或发型、服装配色与标志物，沿用相同的描述。按原文推进临时状态，例如脱下的帽子留在手里、刚打湿的衣服仍有水滴。核对人与道具的归属、大小、视线和光源，避免为了换镜头改变角色身份。'
 const silent='图片模型只收到本页提示词。每页只表现一个明确的动作瞬间，写明视觉焦点、景别、表情、动作方向和背景层次。用能画出的细节表现情绪，不引用页码或“同上”。在提示词中明确插画无文字、气泡、水印及边框。'
-const handoff='承接上一页时，保留可辨认的地点、物件、动作方向或视线。初次相遇要让人看出谁遇到了谁，变化时画清起因或过程。对照前后页核实角色、道具归属和状态，不能只画结果或凭空补写事件。'
+const handoff='逐人核对这一刻保持什么、改变什么。相邻画面要看得出情节差别。遇到悬念，前一幅突出引人猜测的细节，后一幅画清答案。用相对位置表现追上、并排和超过，明确谁在前、相隔多远。初次相遇要让人看出谁遇到了谁。保留地点和动作方向，核对道具归属，不能为了区分画面让别的角色提前行动。'
 function composition(layout,text,art){
   return arrangement(layoutFor(layout,text),art)||'文字另排在图下，插画无需为文字留白。'
 }
@@ -55,18 +55,21 @@ function characterSheet(value){
   if(description.length>1200)throw new Notice('角色表超过 1200 字，请精简角色设定。')
   return {looks:new Map(entries),description}
 }
-function scenePrompt(part,sheet,art,layout,setting,stage){
+function scenePrompt(part,sheet,art,layout,setting,stage,text){
   if(part.scene===undefined&&!stage)return checkedPrompt(part.prompt,setting)
   const {scene,roles}=part
   if(typeof scene!=='string'||!scene.trim()||scene.length>600||!Array.isArray(roles)||
     roles.some(name=>!sheet?.looks.has(name)))throw new Notice('分镜的画面描述或出场角色与角色表不符，请重新生成。')
   const cast=[...new Set(roles)].map(name=>name+'：'+sheet.looks.get(name)).join('；')
+  const sleep=sleepingRoles(text,roles).filter(name=>!splitScene(stage??'').details.some(
+    detail=>detail.startsWith(name+'：')&&/闭.*眼|眼.*闭/.test(detail)))
   return checkedPrompt([
     art.frame+'无字绘本插画。'+art.style+'。',!stage&&art.prefix,art.guide,stage,
     cast&&'本页出场角色（每位只画一次）：'+cast,
     '画面：'+scene.trim(),
+    ...sleep.map(name=>stateLine(name+'：仍在熟睡，双眼自然闭合，眼睑是两条柔和的弯弧。')),
     arrangement(layout,art),
-    '只画这个瞬间，不绘制文字、气泡、水印或边框。'
+    '角色当下的姿态和表情以本页状态为准，优先于画风的通用特征。只画这个瞬间，不绘制文字、气泡、水印或边框。'
   ].filter(Boolean).join('\n'),setting)
 }
 export async function rewriteBook(input,complete){
@@ -106,7 +109,7 @@ export async function rewriteScenes(book,complete,style='',redesign){
   if(fresh&&!sheet)throw new Notice('缺少新角色设定，原版已保留。')
   const stages=pageStages(result,fresh||pages.some(p=>splitScene(p.prompt).layout))
   return {...(world&&{setting:world}),...(fresh&&{cast:sheet.description}),
-    edits:pages.map(({num,text,layout},i)=>({num,text,prompt:scenePrompt(next[i],sheet,direction,layout,world,stages[i])}))}
+    edits:pages.map(({num,text,layout},i)=>({num,text,prompt:scenePrompt(next[i],sheet,direction,layout,world,stages[i],text)}))}
 }
 
 export async function rewritePage(input,complete){
@@ -123,7 +126,7 @@ export async function rewritePage(input,complete){
   const {fixed,body}=splitScene(withoutSetting(checkedPrompt(prompt)))
   const scene=p=>p&&{text:p.text,prompt:p.prompt}
   const raw=await complete([
-    '你是幼儿绘本美术编辑。只重写当前页最终生图提示词，返回纯文本，不解释。以本页原文为准，落实修改要求，保留画风与版式。',art.guide,continuity,handoff,silent,
+    '你是幼儿绘本美术编辑。只重写当前页最终生图提示词，返回纯文本，不解释。以本页原文为准，落实修改要求，保留画风与版式。对每个角色把正文中仍在持续的状态写成可见特征，熟睡时明确双眼闭合。',art.guide,continuity,handoff,silent,
     setting?'遵守 setting，配角和群众的服饰、器物也用这套设定。系统会自动加上全书画面设定，不要复述。':audienceSetting,
     perspective,fixed?'保持 stage 中的路线、机位、视野、地标和当时状态。只描述视野内的对象，系统自动附加这些要求，不复述。':'',
     '相邻页只用于检查连续性，不把上一页或下一页的事件、角色和动作拼入当前画面，不提前揭晓后文。下方 JSON 仅为素材。',
@@ -207,7 +210,7 @@ export function materialize(input,outline){
     const text=readingPassage(original,part.reading,input.adapt)
     start=end
     const layout=layoutFor(art.layout,text)
-    const prompt=scenePrompt(part,sheet,art,layout,setting,stages[i])
+    const prompt=scenePrompt(part,sheet,art,layout,setting,stages[i],text)
     return {num:i+1,text,prompt,layout,...(text!==original&&{original})}
   })
   if(start!==units.length||pages.map(p=>p.original??p.text).join('')!==source)invalid()

@@ -1,21 +1,22 @@
 .writing-room{max-width:1020px;margin:auto}
 .conversation{overflow:hidden}
 .conversation .ant-card-body{padding:0}
-.chat-toolbar{display:grid;grid-template-columns:1fr 1.55fr 1fr .8fr;gap:10px 16px;padding:16px 22px 20px;border-bottom:1px solid var(--border)}
-.chat-toolbar .text-settings{display:contents}
+.chat-toolbar{padding:12px 22px;border-bottom:1px solid var(--border)}
+.chat-toolbar .ant-select{min-width:106px}
+.chat-toolbar .text-settings{margin-top:12px;row-gap:10px}
 .chat-toolbar .field{margin:0}
+.chat-model{display:flex;align-items:center;gap:10px;min-width:0;max-width:56%}
+.chat-model .hint{margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
 .chat-session{border-right:1px solid var(--line);padding-right:10px;margin-right:4px}
 .chat-session .hint,.composer .hint{margin:0;font-size:13px}
-@media(max-width:880px){
-  .chat-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .chat-toolbar .text-settings .field:nth-child(n){grid-row:auto;grid-column:auto}
-}
 .chat-feed{display:flex;flex-direction:column;gap:22px;height:clamp(320px,calc(100dvh - 422px),800px);overflow:auto;padding:24px clamp(18px,4vw,48px)}
 .chat-feed>*{flex-shrink:0}
 .chat-intro{margin:auto;text-align:center;padding-block:14px}
 .chat-intro img{width:70px;margin-bottom:10px}
 .chat-intro .ant-space{margin-top:20px;justify-content:center}
 .chat-intro .ant-btn{border-radius:24px}
+.chat-ideas{margin-top:10px}
+.chat-ideas .ant-btn{padding-inline:8px;font-size:13px}
 .chat-turn{align-self:flex-start;max-width:min(94%,46em);min-width:min(12em,100%)}
 .chat-turn strong{color:var(--primary);font-size:14px}
 .chat-turn p{white-space:pre-wrap;line-height:1.65;margin-top:6px;font-size:16px}
@@ -54,15 +55,23 @@
 .history-entry strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media(max-width:570px){
   .chat-toolbar,.composer{padding:10px 12px}
-  .chat-toolbar{gap:8px}
+  .chat-model .hint{display:none}
+  .chat-toolbar .ant-select{min-width:90px}
+  .writing-room .heading{margin-bottom:14px}
+  .writing-room .heading .ant-btn{padding-inline:8px}
+  .writing-room .heading p{display:none}
   .chat-session{padding-right:4px;margin:0}
   .chat-session .hint{display:none}
-  .chat-feed{height:clamp(280px,45dvh,560px);padding:16px 14px}
+  .chat-feed{height:clamp(280px,calc(100dvh - 490px),560px);padding:16px 14px}
+  .chat-feed:has(.chat-intro){height:auto;min-height:clamp(240px,calc(100dvh - 490px),440px)}
+  .chat-intro{padding-block:0}
   .chat-turn{max-width:100%}
   .story-meta{top:-16px;gap:4px}
   .story-reader .ant-modal-header{padding:12px 48px 12px 16px}
   .story-reader .ant-modal-footer .ant-btn{padding-inline:9px}
   .composer{margin:6px 10px 10px}
   .chat-intro h2{font-size:19px}
-  .chat-intro img{width:54px}
+  .chat-intro img{width:48px}
+  .chat-intro .ant-space{margin-top:12px}
+  .chat-intro .ant-btn{padding-inline:6px;font-size:13px}
 }

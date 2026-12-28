@@ -98,8 +98,8 @@ export function taskResults(before:Home|undefined,now:Home){
     const job=now.jobs.find(j=>j.id===id)
     const state=shelfStatus(book,job)
     const warning=!!task.error||!!task.draw&&!job&&!state.read
-    const status=task.error?'新版设计未完成':job?'新版已开始绘制':state.read?'新版绘本已完成':
-      warning?'新版已保存 · '+state.state:'新版草稿已保存'
+    const status=task.error?'插画设计未完成':job?'已开始绘制':state.read?'绘本已完成':
+      warning?'绘本已保存 · '+state.state:'绘本草稿已保存'
     results.push({id,title:book.title,status,href:'#book/'+id,warning})
   }
   for(const job of before.jobs){

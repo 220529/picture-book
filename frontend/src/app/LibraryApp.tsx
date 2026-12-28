@@ -15,7 +15,7 @@ const TextAI=lazy(()=>import('../features/TextAI').then(m=>({default:m.TextAI}))
 
 const menu=[
   {key:'shelf',label:'我的书架',icon:<BookOutlined/>},
-  {key:'chat',label:'和 AI 写故事',icon:<CommentOutlined/>},
+  {key:'chat',label:'找故事',icon:<CommentOutlined/>},
   {key:'new',label:'制作绘本',icon:<FormOutlined/>},
   {key:'settings',label:'设置',icon:<SettingOutlined/>}
 ]

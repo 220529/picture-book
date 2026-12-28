@@ -15,6 +15,24 @@ export function exportBook(dir, book) {
 }
 
 const formats = ['png', 'jpeg', 'webp']
+const offlineFiles = ['index.html','story.txt','book.json']
+
+// 只计当前一版的阅读文件和已采用插图，不遍历目录或读取图片内容。
+export function editionBytes(dir, images) {
+  const files=new Set(offlineFiles)
+  for(const {num,image} of images){
+    const match=/^\d{3}-([a-f0-9-]{36})\.(png|jpeg|webp)$/.exec(image)
+    if(!match||image!==imageName(num,match[1],match[2]))return null
+    files.add(image)
+  }
+  let bytes=0
+  for(const file of files){
+    const stat=lstatSync(join(dir,file),{throwIfNoEntry:false})
+    if(!stat?.isFile())return null
+    bytes+=stat.size
+  }
+  return bytes
+}
 
 function imageName(num, token, format) {
   if (!Number.isInteger(num) || !/^[a-f0-9-]{36}$/.test(token) || !formats.includes(format)) {
@@ -42,7 +60,7 @@ export function writeImage(dir, num, {format, data}, token) {
 // 只处理该版本的离线文件与历次配图。用户放进目录的其他文件留在原处。
 export function bookFiles(dir,book,images){
   const entries=new Map(readdirSync(dir,{withFileTypes:true}).map(entry=>[entry.name,entry]))
-  const owned=new Set(['index.html','story.txt','book.json'])
+  const owned=new Set(offlineFiles)
   for(const {num,file_id} of images){
     for(const format of formats)owned.add(imageName(num,file_id,format))
   }

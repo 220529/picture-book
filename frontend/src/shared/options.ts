@@ -7,17 +7,6 @@ export function editionOptions(versions:Edition[]){
     return {value:v.id,label:name+(v.ready!==v.total?'（'+v.ready+'/'+v.total+' 幅）':'')}
   })
 }
-export function groupShelf(books:Entry[]){
-  const groups=new Map<string,Entry[]>()
-  for(const book of books){
-    const key=book.storyId||book.id
-    const editions=groups.get(key)
-    if(editions)editions.unshift(book)
-    else groups.set(key,[book])
-  }
-  return [...groups.values()]
-}
-
 export function drawingStatus({paused,active,batch}:Job){
   if(paused)return '等待已发请求'
   if(batch?.resting)return '即将自动续画第 '+(batch.current+1)+' 批'

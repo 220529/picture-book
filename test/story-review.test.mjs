@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {suggestPlan} from '../backend/planning.mjs'
 import {writingGuide,storyUnits} from '../backend/story.mjs'
+import {storyBrief} from '../backend/chat/writing.ts'
 import {addPassages,reviewStory,storyIssueCount,storyNeedsReview} from '../shared/storyReview.ts'
 import {currentPreview} from '../frontend/src/features/draft.ts'
 import {fixture,config,reply} from './fixture.mjs'
@@ -16,12 +17,12 @@ const evidence=text=>({
 const positions=notes=>notes.map(n=>[n.kind,n.num])
 
 test('聊天和按书名写故事按年龄控制篇幅，用户原文与明确改写要求优先',async t=>{
-  const storyLengths=['较短','简短','适中','展开更多情节']
+  const storyLengths=['80–200 字','200–400 字','400–800 字','600–1200 字']
   for(let age=0;age<4;age++){
     const rules=writingGuide(age)
     assert.doesNotMatch(rules,/全篇约|用一个可见的小动作收尾/)
     for(const phrase of ['不预设总字数和页数','忠于原版','按共读年龄安排原创和经典故事','第一次出场','高潮之后','最后怎么样了'])assert(rules.includes(phrase))
-    assert(rules.includes(storyLengths[age]))
+    assert(storyBrief('过河',age).includes(storyLengths[age]))
   }
   const prompts=[]
   const f=await fixture(t,async(url,key,body)=>{
@@ -33,12 +34,13 @@ test('聊天和按书名写故事按年龄控制篇幅，用户原文与明确�
   const {history,text}=await f.api('chat',{message:'讲过河的故事',textProvider})
   assert.equal(byTitle.text,input.story)
   assert.equal(text,input.story)
-  assert.match(prompts[0],/通常适中/)
+  assert.match(prompts[0],/400–800 字/)
   assert.match(prompts[1],/独立续篇仅在用户明确要求完整版时纳入/)
   await f.api('chat',{textProvider,message:'补上过河的过程',sourceIndex:1,
     conversation:{day:history.day,id:history.active.id,revision:2}})
   assert.equal(prompts.length,3)
   for(const prompt of prompts)assert(prompt.includes(writingGuide()))
+  assert.doesNotMatch(prompts[2],/400–800 字/)
   assert.doesNotMatch(prompts[0],/全新中文/)
   assert.match(prompts[1],/默认保留原文/)
   assert.match(prompts[1],/无法核实.*提供原文/)

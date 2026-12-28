@@ -43,6 +43,8 @@ small{margin-left:7px}
 .heading p,.hint,.address{margin-top:6px}
 .story-sources{margin-top:12px;font-size:13px}
 .story-sources .ant-btn{padding-inline:0}
+.story-info .story-sources,.story-info .hint{margin-top:0}
+.story-info .story-sources .ant-typography{font-size:13px}
 .story-source-list{width:min(390px,72vw);max-height:44dvh;overflow:auto;overflow-wrap:anywhere;margin:0;padding-inline:24px 4px}
 .story-source-list li+li{margin-top:10px}
 .story-source-list a span{display:block;font-weight:500}
@@ -79,16 +81,41 @@ small{margin-left:7px}
 .book-card .book-check{position:absolute;z-index:2;inset:0;display:flex;align-items:flex-start;justify-content:flex-end;padding:12px;cursor:pointer}
 .book-card .book-check .ant-checkbox{align-self:flex-start;transform:scale(1.15);transform-origin:top right;box-shadow:0 0 0 4px var(--paper),0 2px 10px 4px #0003}
 .book-check.ant-checkbox-wrapper-disabled{cursor:not-allowed}
-.book-card:has(.book-check) .ant-select{position:relative;z-index:3}
+.book-card:has(.book-check) .book-info{position:relative;z-index:3}
+.shelf-note.hint{margin:0 0 12px}
+.shelf-grid.grid{grid-template-columns:repeat(auto-fill,min(320px,100%))}
+@container(max-width:657px){
+  .shelf-grid.grid{justify-content:center}
+}
+.shelf-grid .book-card{height:350px;position:relative;overflow:hidden}
+.shelf-grid .ant-card-cover>*{height:184px;width:100%}
+.shelf-grid .ant-card-body{height:165px;display:flex;flex-direction:column;padding:14px 16px 10px}
+.shelf-heading{display:flex;align-items:center;gap:4px;min-height:24px}
+.shelf-heading h3{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.shelf-heading .ant-tag{margin-inline-start:auto;flex-shrink:0}
+.shelf-heading .book-info{color:var(--muted);flex:none}
+.shelf-grid .book-tags{flex-wrap:nowrap;min-height:22px;gap:4px}
+.shelf-grid .book-tags .ant-tag{min-width:0;overflow:hidden;text-overflow:ellipsis;padding-inline:6px}
+.shelf-grid .book-date{font-variant-numeric:tabular-nums;white-space:nowrap}
+.shelf-grid .foot{margin:auto 0 0;flex-wrap:nowrap;gap:4px;height:36px;font-size:13px}
+.shelf-grid .foot>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shelf-grid .foot .ant-btn{margin-right:-4px}
+.shelf-grid .batch-state{white-space:nowrap;color:var(--muted)}
+.shelf-grid .marked .batch-state{color:var(--primary)}
+.shelf-info{width:min(286px,calc(100vw - 60px));max-height:70dvh;overflow:auto;overflow-wrap:anywhere}
+.shelf-info strong{display:block;margin-bottom:10px;font-size:15px}
+.shelf-info dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 14px;font-size:13px;font-variant-numeric:tabular-nums}
+.shelf-info dt{color:var(--muted)}
+.shelf-info dd{margin:0;text-align:right}
+.shelf-info .hint{margin-top:12px;padding-top:8px;border-top:1px solid var(--border);font-size:12px}
 .book-card.marked.ant-card{outline:2px solid var(--primary);border-color:var(--primary);background:var(--tint)}
+.deletion-list li+li{margin-top:10px}
 .deletion-list{max-height:38dvh;overflow:auto;overflow-wrap:anywhere;padding-left:18px;margin:10px 0 0}
-.book-card{overflow:hidden}
 .book-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .book-tags+.hint{font-size:13px;margin:9px 0 0}
 .book-card h3 a{color:var(--ink)}
 .book-card h3 a:hover{color:var(--primary)}
-.book-card .ant-card-body{padding:16px}
-.book-card .ant-card-cover>*{display:flex;aspect-ratio:1.75}
+.book-card .ant-card-cover>*{display:flex;aspect-ratio:auto}
 .book-card .picture img,.picture>a,.book-card .ant-image{width:100%;height:100%;object-fit:cover}
 .book-card .ant-image-img{object-fit:cover}
 .foot{margin:15px 0 -6px}

@@ -1,12 +1,14 @@
 import {useEffect,useRef,useState} from 'react'
-import {Alert,App,Button,Card,Checkbox,ConfigProvider,Input,message as antMessage,Popconfirm,Select,Space,Spin,Tooltip,Typography} from 'antd'
-import {DeleteOutlined,HistoryOutlined,InfoCircleOutlined,PlusOutlined,SendOutlined} from '@ant-design/icons'
+import {Alert,App,Button,Card,Checkbox,ConfigProvider,Dropdown,Input,message as antMessage,Popconfirm,Select,Space,Spin,Tooltip,Typography} from 'antd'
+import {DeleteOutlined,HistoryOutlined,InfoCircleOutlined,PlusOutlined,SendOutlined,SettingOutlined} from '@ant-design/icons'
 import {api,reason,type ChatHistory,type ChatMessage,type ChatResult,type Home} from '../api'
-import {Field,TextControls} from '../shared/Controls'
+import {TextControls} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,type TextChoice} from '../shared/catalog'
 import {draft,importStory} from './draft'
 import {StorySources} from '../shared/StorySources'
+import {hasStoryText} from '../shared/storyText'
 import {StoryReply} from './StoryReply'
+import {writingHint} from '../../../shared/storyLength'
 import {HistoryDrawer} from './HistoryDrawer'
 import './chat.css'
 
@@ -22,15 +24,15 @@ function remember(day?:string,id?:string){
 }
 
 const rewriteRequest='保留人物和主线，补足人物出场、场景转换和关键因果。对照开头讲清事情最后的结果，已有完整结局就保留，让第一次听故事的孩子不看图也能听懂。'
+const titles=['三只小猪','龟兔赛跑','小红帽']
 const ideas=[
-  ['故事灵感','请给我三个不同的原创绘本书名和一句话悬念。主题是'],
-  ['睡前故事','写一个安静温暖、有完整结尾的原创睡前故事，主角是'],
-  ['推荐绘本','请推荐三本真实出版的绘本，列出作者与适合共读的理由。书目不确定请说明。主题是'],
-  ['看看好不好画','找出最难画的一个瞬间，给出修改建议，先保留原文。'],
-  ['构思一个角色','帮我构思一个令人难忘的绘本角色。它有一个小秘密，'],
-  ['讲经典故事','请按当前共读年龄讲完一个完整故事，保留起因、关键转折和结局，省略独立续篇与重复细节。故事名是'],
-  ['写原创故事','请写一篇有标题、有结尾的原创绘本故事，主题是'],
-  ['一起改稿','请帮我改写这段故事，保留人物和主要情节，让画面更生动。\n'],
+  ['按主题推荐','请推荐三本真实出版的绘本，列出作者与适合共读的理由。书目不确定请说明。主题是'],
+  ['写新故事','请写一篇有标题、有结尾的原创绘本故事，主题是'],
+  ['改写故事','请帮我改写这段故事，保留人物和主要情节，让画面更生动。\n'],
+  ['找灵感','请给我三个不同的原创绘本书名和一句话悬念。主题是'],
+  ['写睡前故事','写一个安静温暖、有完整结尾的原创睡前故事，主角是'],
+  ['设计角色','帮我构思一个令人难忘的绘本角色。它有一个小秘密，'],
+  ['看看好不好画','找出最难画的一个瞬间，给出修改建议，先保留原文。\n']
 ]
 export function TextAI({data}:{data:Home}){
   const {modal,message}=App.useApp()
@@ -53,6 +55,7 @@ export function TextAI({data}:{data:Home}){
   const [searchOriginal,setSearchOriginal]=useState(true)
   const [input,setInput]=useState('')
   const [error,setError]=useState('')
+  const [settings,setSettings]=useState(false)
   const [drawer,setDrawer]=useState(false)
   const [pending,setPending]=useState<{question:string;compressing:boolean}>()
   const busy=!!pending
@@ -61,8 +64,11 @@ export function TextAI({data}:{data:Home}){
   const editor=useRef<React.ComponentRef<typeof Input.TextArea>>(null)
   const active=history?.active
   const ref=active&&{day:history.day,id:active.id,revision:active.messages.length}
-  const providerReady=groups.some(g=>g.id===provider)
+  const group=groups.find(g=>g.id===provider)
+  const providerReady=!!group
+  const canSearch=group?.protocol==='responses'&&sourceIndex===undefined
   const available=!!choice.textModel&&providerReady
+  const showSettings=settings||(!available&&groups.length>0)
   const messages=[...(active?.messages??[]),...unsaved]
   const blocked=busy||loading
   useEffect(()=>{
@@ -107,6 +113,7 @@ export function TextAI({data}:{data:Home}){
       if(!await canLeave())return
       show(undefined,next.textProvider)
     }
+    setSettings(true)
     setChoice(next)
     rememberText('chat',next)
   }
@@ -127,6 +134,10 @@ export function TextAI({data}:{data:Home}){
       removed('对话已删除')
     }catch(e){message.error(reason(e))}finally{setLoading(false)}
   }
+  function fill(seed:string){
+    setInput(seed)
+    editor.current?.focus({cursor:'end'})
+  }
   const tooLong=input.trim().length>6000
   async function send(compression?:{index:number;request:string}){
     const question=compression?.request??input.trim()
@@ -144,7 +155,7 @@ export function TextAI({data}:{data:Home}){
       }else{
         if(!compression){setInput('');selectStory(undefined)}
         setUnsaved([{role:'user',content:question},{role:'assistant',content:result.text,title:result.title,
-          sources:result.sources,searched:result.searched,sourceIndex:from}])
+          storyMode:result.storyMode,sources:result.sources,searched:result.searched,sourceIndex:from}])
         setError('已收到回复，但本机未保存。请先复制需要的内容，再重新打开历史对话。')
       }
     }catch(e){setError(reason(e))}finally{setPending(undefined)}
@@ -158,7 +169,7 @@ export function TextAI({data}:{data:Home}){
   return <section className="writing-room">
     {feedbackHolder}
     <div className="row heading">
-      <div><h1>和 AI 写故事</h1><p>说说你的想法，或贴一段故事一起改写。</p></div>
+      <div><h1>找故事</h1><p>输入书名或故事名，AI 会按孩子的年龄来讲。</p></div>
       <Space wrap>
         {active&&<Space className="chat-session"><span className="hint">{history.day}</span>
           <Popconfirm title="删除这段本机对话？" description="删除后无法恢复。未发送的文字、书稿和绘本都会保留。" okText="删除" cancelText="取消" okButtonProps={{danger:true}} onConfirm={remove}>
@@ -171,20 +182,35 @@ export function TextAI({data}:{data:Home}){
     <Card className="conversation">
       <div className="chat-toolbar">
         <ConfigProvider componentDisabled={blocked}>
-          <TextControls data={data} value={choice} onChange={changeChoice}/>
-          <Field label={<>共读年龄 <Tooltip title="AI 会参考年龄安排语言和篇幅，并按故事需要保留完整情节。">
-            <Button type="text" size="small" aria-label="共读年龄说明" icon={<InfoCircleOutlined/>}/>
-          </Tooltip></>}><Select aria-label="共读年龄" value={audience} options={data.audiences.map((label,value)=>({label,value}))}
-            onChange={v=>{saveAge(v);setAge(v)}}/></Field>
+          <div className="row">
+            <Space size={4}>
+              <strong>共读年龄</strong>
+              <Tooltip title={writingHint(audience)+' 想听某个版本或指定字数，直接写在消息里。'}>
+                <Button type="text" size="small" aria-label="共读年龄说明" icon={<InfoCircleOutlined/>}/>
+              </Tooltip>
+              <Select aria-label="共读年龄" value={audience} options={data.audiences.map((label,value)=>({label,value}))}
+                onChange={v=>{saveAge(v);setAge(v)}}/>
+            </Space>
+            {!!groups.length&&<div className="chat-model">
+              {available&&<span className="hint">{group?.name} · {choice.textModel}</span>}
+              {available&&<Button type="text" size="small" icon={<SettingOutlined/>} aria-expanded={showSettings}
+                onClick={()=>setSettings(!settings)}>{showSettings?'收起设置':'模型设置'}</Button>}
+            </div>}
+          </div>
+          {showSettings&&<TextControls data={data} value={choice} onChange={changeChoice}/>}
         </ConfigProvider>
       </div>
       <div className="chat-feed" ref={feed} role="log" aria-label="对话记录">
         {loading?<Spin/>:!messages.length&&!busy?<div className="chat-intro">
-          <img src="/logo.svg" alt=""/><h2>今天想写点什么？</h2>
-          <p className="hint">输入故事名，或选一个话题，补上孩子的兴趣再发送。</p>
-          <Space wrap>{ideas.map(([label,seed])=><Button key={label} disabled={!available} onClick={()=>{
-            setInput(old=>seed+old);editor.current?.focus({cursor:'end'})
-          }}>{label}</Button>)}</Space>
+          <img src="/logo.svg" alt=""/><h2>今天想听什么故事？</h2>
+          <p className="hint">经典故事默认讲绘本版，也可以指定版本或时长。</p>
+          <Space wrap>{titles.map(title=><Button key={title} disabled={!available||!!input.trim()&&!titles.includes(input)} onClick={()=>fill(title)}>《{title}》</Button>)}</Space>
+          <div className="chat-ideas">
+            {ideas.slice(0,3).map(([label,seed])=><Button type="link" key={label} disabled={!available} onClick={()=>fill(seed+input)}>{label}</Button>)}
+            <Dropdown disabled={!available} trigger={['click']} menu={{items:ideas.slice(3).map(([label,seed])=>({key:label,label,onClick:()=>fill(seed+input)}))}}>
+              <Button type="link">更多</Button>
+            </Dropdown>
+          </div>
         </div>:messages.map((m,i)=>{
           if(m.role==='assistant'&&m.title)return <StoryReply key={i} story={m} messages={messages} index={i}
             age={data.audiences[audience]} audience={audience} blocked={blocked} canWrite={!blocked&&available&&!unsaved.length}
@@ -201,32 +227,32 @@ export function TextAI({data}:{data:Home}){
           </article>
         })}
         {pending&&<><article className="chat-turn user"><strong>我</strong><p>{pending.question}</p></article>
-          <Space role="status"><Spin size="small"/>{pending.compressing?'正在压缩原文…':'正在构思…'}</Space></>}
+          <Space role="status"><Spin size="small"/>{pending.compressing?'正在精简故事…':sourceIndex!==undefined?'正在改写故事…':'正在准备回复…'}</Space></>}
       </div>
       {error&&<Alert type="error" showIcon title={error}/>}
-      {!groups.length?<Alert type="info" title={<span>可随时查看历史。<a href="#settings/text">配置文本模型</a> 后开始写作。</span>}/>:
-        !providerReady&&active?<Alert type="info" title="原分组暂不可用。选择其他分组会开始新对话。"/>:
+      {!groups.length?<Alert type="info" title={<span>可随时查看历史。<a href="#settings/text">配置文本模型</a> 后就能找故事。</span>}/>:
+        !providerReady&&active?<Alert type="info" title="原来的文本服务暂不可用。切换服务后会开启新对话。"/>:
         <div className="composer">
-          {sourceIndex!==undefined&&<div className="row"><span className="hint">改写第 {Math.floor(sourceIndex/2)+1} 轮《{messages[sourceIndex]?.title}》 · 原稿保留</span>
+          {sourceIndex!==undefined&&<div className="row"><span className="hint">正在改写《{messages[sourceIndex]?.title}》，原稿会保留</span>
             <Button size="small" type="text" disabled={blocked} onClick={()=>{
               selectStory(undefined)
               if(input===rewriteRequest)setInput('')
             }}>取消引用</Button></div>}
-          <Input.TextArea ref={editor} aria-label="聊天内容" placeholder={busy?'等待回复…':'说说你的想法，或者贴一段想改写的故事'}
+          <Input.TextArea ref={editor} aria-label="聊天内容" placeholder={busy?'等待回复…':sourceIndex!==undefined?'想怎么改？':'试试「三只小猪，讲 3 分钟」，也可以粘贴故事或继续提问。'}
             value={busy?'':input} disabled={blocked||!!unsaved.length} autoSize={{minRows:2,maxRows:7}} variant="borderless"
             onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}
             onChange={e=>setInput(e.target.value)}/>
           {tooLong&&<p className="error">全文已保留。每条消息最多 6000 字，请分段发送。</p>}
-          <div className="row">{input.trim()&&sourceIndex===undefined&&!unsaved.length?
+          <div className="row">{hasStoryText(input)&&sourceIndex===undefined&&!unsaved.length?
             <Button type="link" disabled={blocked} title="带到制作页并选中保留原文，此步不调用文本模型" onClick={()=>useStory('',input,true)}>用原文制作绘本</Button>:
             <span className="hint">{unsaved.length?'回复未保存':active?'已保存到本机':'对话历史保存在本机'}</span>}
             <Button type="primary" icon={<SendOutlined/>} title="Ctrl / ⌘ + Enter" onClick={()=>send()} loading={busy}
               disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></div>
           <div className="row chat-search-setting">
-            <Checkbox checked={searchOriginal} disabled={blocked||sourceIndex!==undefined}
-              onChange={event=>setSearchOriginal(event.target.checked)}>允许联网搜索</Checkbox>
-            <span className="hint">{sourceIndex!==undefined?'改写时使用已选原稿':!searchOriginal?'已关闭网页搜索':groups.find(item=>item.id===provider)?.protocol!=='responses'?
-              '当前接口协议不支持网页搜索，将按模型已有知识回复':'按内容智能判断是否搜索，搜索可能增加接口用量'}</span>
+            <Checkbox checked={canSearch&&searchOriginal} disabled={blocked||!canSearch}
+              onChange={event=>setSearchOriginal(event.target.checked)}>允许联网查找</Checkbox>
+            <span className="hint">{sourceIndex!==undefined?'只改你选中的这一版':!canSearch?'当前服务不支持联网，AI 会根据已有知识回答':!searchOriginal?
+              '已关闭联网，AI 会根据已有知识回答':'按需搜索网页，可能产生额外费用'}</span>
           </div>
         </div>}
     </Card>

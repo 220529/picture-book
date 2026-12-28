@@ -7,7 +7,7 @@ import {bookPath,prepareFolder} from './folders.mjs'
 import {checkedPrompt} from './planning.mjs'
 import {checkedSetting} from './setting.mjs'
 import {layoutFor} from './story.mjs'
-import {exportBook,bookFiles,trashBookFiles,sceneReference} from './books/files.mjs'
+import {exportBook,bookFiles,trashBookFiles,sceneReference,editionBytes} from './books/files.mjs'
 import {sendToTrash} from './books/systemTrash.mjs'
 import {useTrials} from './books/trials.mjs'
 import {DrawingStore} from './drawing/store.mjs'
@@ -104,6 +104,17 @@ export class Library {
   }
   reference(id){
     return this.db.prepare('SELECT image FROM book_references WHERE book=?').get(id)?.image
+  }
+  // 仅打开卡片信息时查询。文件缺失不影响查看时间和绘制进度。
+  editionInfo(id){
+    const pages=this.db.prepare('SELECT num,image FROM pages WHERE book=?').all(id)
+    if(!pages.length)throw new Notice('未找到这本绘本，请刷新书架。')
+    const images=pages.filter(row=>row.image)
+    const {started,last,saved,active,duration}=this.tasks.summary(id)
+    let bytes=null
+    try{bytes=editionBytes(this.directory(id),images)}catch{/* 本机文件不可用 */}
+    return {started,duration,active,bytes,redrawn:Math.max(0,saved-images.length),
+      finished:!active&&images.length===pages.length?last:null}
   }
   imageDetails(id){
     const rows=this.db.prepare(`SELECT p.num,p.image,j.origin,j.size,j.quality,j.model,j.provider,d.started,d.finished,

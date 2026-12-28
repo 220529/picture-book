@@ -1,6 +1,7 @@
 import {capabilities,formatFromSize,formats,frameFor,frames,names,ratioLabel,sizeLabel,validFormat,type BookFormat} from '../../../shared/bookFormat.ts'
+import {freedoms,layouts} from './artChoices.ts'
 
-export const layouts:Record<string,string>={float:'全图浮字',below:'图上文下',auto:'智能排版',space:'画内留白',bubble:'对白气泡'}
+export {layouts}
 export type ArtChoice={style:number;layout:string;freedom:string}
 export const pixels=(size?:string)=>size&&size!=='auto'?size.replace('x',' × '):'模型默认'
 export function shelfPurpose(size?:string,format?:BookFormat){
@@ -44,7 +45,7 @@ export function rememberSize(size:string,format?:BookFormat){
 export function artPreferences():Partial<ArtChoice>{
   const {style,layout,freedom}={...read('art'),...pinnedArt()}
   return {...(typeof style==='number'&&Number.isInteger(style)&&style>=0&&{style}),...(layout&&Object.hasOwn(layouts,layout)&&{layout}),
-    ...(freedom&&['faithful','balanced','creative'].includes(freedom)&&{freedom})}
+    ...(freedom&&freedoms.some(option=>option.value===freedom)&&{freedom})}
 }
 export function rememberArt(changes:Partial<ArtChoice>){
   save('art',{...read('art'),...changes})

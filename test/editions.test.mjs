@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm'
 import {readFile,writeFile,readdir,symlink} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fixture,story,config,picture,reply,pixel} from './fixture.mjs'
-import {groupShelf} from '../frontend/src/shared/options.ts'
+import {shelfBooks} from '../frontend/src/features/shelfBooks.ts'
 
 const newPrompts=['水彩花园里的小兔。','水彩蒲公英和蝴蝶。']
 const sceneReply=()=>reply({output_text:JSON.stringify({pages:newPrompts.map((prompt,i)=>({num:i+1,prompt}))})})
@@ -40,10 +40,12 @@ test('换画风保留文字与页序，单独存草稿，不带旧图或参考�
   assert.deepEqual(detail.book.pages.map(p=>p.prompt),newPrompts)
   assert(detail.book.pages.every((p,i)=>!p.image&&p.text===first.pages[i].text&&!('question' in p)))
   assert.deepEqual(await f.complete(id),first)
-  const groups=groupShelf((await f.api('home')).shelf)
-  assert.equal(groups.length,2)
-  assert.deepEqual(groups.find(g=>g.length===2).map(b=>b.id),[id,next.id])
-  assert.equal(groups.find(g=>g.length===1)[0].id,other.id)
+  const home=await f.api('home')
+  const {cards,available}=shelfBooks(home,{filter:'全部',purpose:'全部用途',query:''})
+  assert.deepEqual(cards.map(c=>c.book.id),[next.id,other.id,id])
+  assert.deepEqual(available.map(b=>b.id),[next.id,other.id,id])
+  assert.equal(cards[0].book.storyId,cards[2].book.storyId)
+  assert.notEqual(cards[1].book.storyId,cards[2].book.storyId)
   const reader=async id=>(await f.send('/books/'+id+'/index.html')).text()
   assert(!(await reader(id)).includes('<select id="edition"'))
   await f.api('draw',next)

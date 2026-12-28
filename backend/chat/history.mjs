@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {mkdirSync,lstatSync,readdirSync,readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs'
 import {Notice} from '../errors.ts'
+import {isStoryMode} from '../../shared/storyMode.ts'
 import {restoreReply} from './replies.ts'
 
 const datePattern=/^\d{4}-\d{2}-\d{2}$/
@@ -17,6 +18,7 @@ function validChat(chat) {
       (m.title===undefined||typeof m.title==='string')&&
       (m.sourceIndex===undefined||m.role==='assistant'&&Number.isSafeInteger(m.sourceIndex)&&
         m.sourceIndex>=0&&m.sourceIndex<i&&m.sourceIndex%2===1&&!!chat.messages[m.sourceIndex]?.title)&&
+      (m.storyMode===undefined||m.role==='assistant'&&isStoryMode(m.storyMode))&&
       (m.searched===undefined||typeof m.searched==='boolean')&&
       (m.sources===undefined||Array.isArray(m.sources)&&m.sources.length<=8&&m.sources.every(source=>{
         try{return typeof source?.title==='string'&&source.title.length<=200&&new URL(source.url).protocol==='https:'}

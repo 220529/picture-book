@@ -144,7 +144,7 @@ export function Tasks({data,refresh}:Props){
     </Button></Badge>
     <Drawer className="task-drawer" open={open} title="创作任务" onClose={close} size={480} extra={<Button type="primary" href="#new" onClick={close}>另做一本</Button>}>
       {!!manuscripts.length&&<><h2>书稿</h2><ManuscriptRows data={data} refresh={refresh} close={close}/></>}
-      {!!unfinished.length&&<h2 className="task-title">新版插画</h2>}
+      {!!unfinished.length&&<h2 className="task-title">插画设计</h2>}
       {unfinished.map(task=>{
         const source=shelf.find(b=>b.id===task.source)
         if(!source)return null
@@ -153,7 +153,7 @@ export function Tasks({data,refresh}:Props){
             <h3>{source.title} <PurposeTag format={source.format} size={source.size}/></h3>
             <Button size="small" href={'#book/'+source.id} onClick={close}>{task.error?'查看原因':'查看进度'}</Button>
           </div>
-          {task.error?<p className="error">设计未完成，原版已保留。</p>:<>
+          {task.error?<p className="error">设计未完成，绘本已保留。</p>:<>
             <p><DesignStatus task={task}/></p>
             <p className="hint">{task.draw?'设计完成后自动绘制 '+source.total+' 幅':'完成后只存草稿'}</p>
           </>}

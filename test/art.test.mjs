@@ -5,7 +5,53 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fixture,config,picture,reply,pixel} from './fixture.mjs'
 import {artPreferences,rememberArt,pinnedArt,setPin,newFormat,rememberSize} from '../frontend/src/shared/artPreferences.ts'
 import {prepareBook,rewritePage,rewriteBook,suggestPlan} from '../backend/planning.mjs'
-import {testPrompt,styles} from '../backend/story.mjs'
+import {testPrompt,styles,layoutFor,illustration} from '../backend/story.mjs'
+import {displayLayout,layoutChoices,layouts,styleChoices,styleFile,freedoms} from '../frontend/src/shared/artChoices.ts'
+import {existsSync} from 'node:fs'
+
+test('推荐画风只改变展示顺序，旧编号、可用示意图和换版本时禁选的画风保持一致',()=>{
+  const choices=styleChoices(styles,styles[4])
+  assert.deepEqual(choices.filter(c=>c.featured).map(c=>c.name),['可爱卡通','温柔水彩','立体动画','轻彩水墨'])
+  assert.deepEqual(choices.map(c=>c.key).sort((a,b)=>a-b),styles.map((_,i)=>i))
+  assert.deepEqual(choices.filter(c=>c.disabled).map(c=>c.key),[4])
+  for(const {name,key,file,use} of choices){
+    assert.ok(use)
+    assert.equal(illustration({style:key}).style.split('，')[0],name)
+    assert.equal(styleFile(styles[key]),file)
+    for(const variant of ['','-float','-tall'])
+      assert.ok(existsSync(new URL('../frontend/src/shared/illustrations/'+file+variant+'.webp',import.meta.url)))
+  }
+})
+
+test('旧智能排版和气泡只展示一款，单段短对白、长对白、多段对白和旁白的实际规则一致',()=>{
+  assert.deepEqual(layoutChoices.map(o=>o.key),['float','below','space','bubble'])
+  assert.equal(layouts.auto,layouts.bubble)
+  for(const layout of ['auto','bubble']){
+    assert.equal(displayLayout(layout),'bubble')
+    for(const [text,expected] of [['小鸟说：“'+'呀'.repeat(14)+'”','bubble'],['“'+'呀'.repeat(15)+'”','below'],['“来！”“好！”','below'],['小鸟飞走了。','below']])
+      assert.equal(layoutFor(layout,text),expected)
+  }
+})
+
+test('三档插画自由度分别传到分镜和试画，保留原文时正文一致',async()=>{
+  const story='小鸟飞回家。'
+  const intents=new Set()
+  for(const {value:freedom} of freedoms){
+    const intent=illustration({freedom}).intent
+    intents.add(intent)
+    assert.ok(testPrompt({freedom,prompt:story}).includes(intent))
+    const result=await suggestPlan({story,freedom,adapt:false},async request=>{
+      assert.ok(request.includes(intent))
+      return JSON.stringify({
+        setting:{period:'当代',wardrobe:'动物原貌',places:'树林'},cast:{小鸟:'黄羽毛'},
+        views:[{pages:[1],space:'树枝上有一只鸟巢'}],states:[],
+        storyline:[{end:1,event:'回家'}],pages:[{num:1,roles:['小鸟'],scene:'小鸟飞向鸟巢。'}]
+      })
+    })
+    assert.equal(result.pages[0].text,story)
+  }
+  assert.equal(intents.size,3)
+})
 
 test('画风与版式可分别固定，导入新故事沿用偏好，恢复已有书稿不重设',async t=>{
   const local=new Map(),tab=new Map()
@@ -21,6 +67,9 @@ test('画风与版式可分别固定，导入新故事沿用偏好，恢复已�
   assert.equal(newFormat().size,'1024x1024')
   assert.deepEqual(newFormat().format,print)
   setPin('style',0)
+  setPin('layout','auto')
+  assert.equal(pinnedArt().layout,'auto')
+  assert.equal(displayLayout(artPreferences().layout),'bubble')
   setPin('layout','float')
   rememberArt({style:3,layout:'bubble'})
   assert.deepEqual(artPreferences(),{style:0,layout:'float'})

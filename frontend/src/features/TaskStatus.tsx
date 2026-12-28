@@ -8,7 +8,7 @@ export function ManuscriptStatus({task}:{task:ManuscriptTask}){
 }
 
 export function DesignStatus({task}:{task:DesignTask}){
-  return <>{task.retrying?'设计内容较长，正在自动重试':'正在设计新版插画'} · 已用 <ElapsedTime started={task.started}/></>
+  return <>{task.retrying?'设计内容较长，正在自动重试':'设计中'} · 已用 <ElapsedTime started={task.started}/></>
 }
 
 export function DrawingStatus({job}:{job:Job}){

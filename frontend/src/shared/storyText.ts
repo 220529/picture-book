@@ -1,8 +1,17 @@
+import {storyLength} from '../../../shared/storyLength.ts'
 export {wordCount} from '../../../shared/readingDensity.ts'
 
-// 仅供主动压缩时参考，不限制日常搜索或分镜。
+// 避免把正在查找的书名当作整篇书稿。短故事有分段或完整句子时也能直接带入。
+export function hasStoryText(input:string){
+  const text=input.trim()
+  if(/^《[^《》\n]+》[。！？]?$/u.test(text))return false
+  if(text.length>60||text.includes('\n'))return true
+  return /[。！？.!?][”」』]?$/u.test(text)&&!/^(?:帮我|请|查找|搜一下|我想听|推荐)/u.test(text)
+}
+
+// 仅主动压缩时采用具体目标，保留原稿。
 export function shorterTarget(words:number,audience:number){
-  const suggested=[160,360,700,1000][audience]??700
+  const suggested=storyLength(audience).condense
   return Math.min(suggested,Math.max(1,Math.floor(words*.65)))
 }
 

@@ -7,7 +7,7 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {fixture,config,reply,pixel,picture,reviewed} from './fixture.mjs'
 import {suggestPlan,prepareBook,rewritePage,rewriteBook} from '../backend/planning.mjs'
-import {pageStages} from '../backend/continuity.mjs'
+import {pageStages,sleepingRoles} from '../backend/continuity.mjs'
 import {sceneKey,sceneSources,splitScene} from '../shared/scene.ts'
 import {saveSceneChoice,sceneChoice} from '../frontend/src/shared/scenePreference.ts'
 import {prepareRetries} from '../frontend/src/features/bookTasks.ts'
@@ -58,6 +58,72 @@ test('同一机位固定远近和左右，临时道具只在指定画面出现�
   })
   assert.equal(splitScene(edit.prompt).fixed,splitScene(plan.pages[0].prompt).fixed)
   assert.doesNotMatch(edit.prompt,/起跑线|错误站位/)
+})
+
+test('连续状态按角色和页码展开，跨镜头保持，离场时隐藏，状态结束后不再带入',()=>{
+  const room=pageStages({
+    views:[{pages:[1,2,4],space:'窗边'},{pages:[3],space:'门边'}],
+    states:[
+      {role:'小猫',pages:[1,2,3],detail:'蜷成一团，双眼闭合。'},
+      {role:'阿乐',pages:[2,3],detail:'手中拿着红积木。'},
+      {role:null,pages:[1,2,3,4],detail:'夕阳洒在地板上。'}
+    ],
+    pages:[{roles:['小猫']},{roles:['阿乐']},{roles:['阿乐','小猫']},{roles:['小猫','阿乐']}]
+  })
+  assert.match(room[0],/小猫：蜷成一团，双眼闭合/)
+  assert.doesNotMatch(room[0],/阿乐|积木/)
+  assert.doesNotMatch(room[1],/小猫|闭合/)
+  assert.match(room[2],/小猫：蜷成一团，双眼闭合/)
+  for(const s of room.slice(1,3))assert.match(s,/阿乐：手中拿着红积木/)
+  assert.doesNotMatch(room[3],/闭合|积木/)
+  assert(room.every(s=>s.includes('夕阳洒在地板上')))
+})
+
+test('正文确认仍在睡时补上闭眼，后页才醒。分镜、定稿、改词和同景绘制使用相同状态',async t=>{
+  const input={story:'小猫的耳尖动了动。\n\n“呼噜——”小猫还在睡呢！\n\n小猫睁开眼睛。',adapt:false}
+  const outline={
+    setting:scene.setting,cast:{小猫:'黑尾巴，大眼睛'},
+    views:[{pages:[1,2,3],space:'窗边的小地毯'}],states:[],
+    storyline:['耳朵轻动','仍在熟睡','醒过来'].map((event,i)=>({event,end:i+1})),
+    pages:['小猫闭着眼，耳尖轻轻一抖。','小猫侧躺着，嘴巴微张。','小猫睁眼望向窗外。']
+      .map((scene,i)=>({num:i+1,roles:['小猫'],scene}))
+  }
+  const complete=async request=>{
+    assert.match(request,/角色持续的姿势/)
+    assert.match(request,/前一幅突出引人猜测的细节/)
+    return JSON.stringify(outline)
+  }
+  const plan=await suggestPlan(input,complete)
+  const fixed={...input,outline:plan.outline}
+  const second=plan.pages[1]
+  assert.match(second.prompt,/小猫：仍在熟睡，双眼自然闭合/)
+  assert.doesNotMatch(plan.pages[2].prompt,/熟睡|闭合/)
+  assert.equal(prepareBook(fixed).pages[1].prompt,second.prompt)
+  assert.equal((await rewriteBook(fixed,complete)).edits[1].prompt,second.prompt)
+  const edited=await rewritePage(second,async()=> '小猫轻轻打着呼噜。')
+  assert.equal(splitScene(edited.prompt).fixed,splitScene(second.prompt).fixed)
+  const calls=[]
+  const f=await fixture(t,async(url,key,body)=>{
+    calls.push(Buffer.from(body).toString())
+    return reply(picture)
+  })
+  const {id:provider}=await f.api('configure',config)
+  const {id}=await f.api('create',{...fixed,provider,useScenes:true,draw:true,count:3})
+  await f.complete(id)
+  assert.equal(calls.length,3)
+  assert.match(calls[1],/小猫：仍在熟睡，双眼自然闭合/)
+  assert.match(calls[1],/沿用机位/)
+  assert.doesNotMatch(calls[2],/熟睡|闭合/)
+  outline.states=[{pages:[1,2],role:'小猫',detail:'双眼轻轻闭着。'}]
+  const planned=await suggestPlan(input,complete)
+  assert.deepEqual(splitScene(planned.pages[1].prompt).details,['小猫：双眼轻轻闭着。'])
+})
+
+test('熟睡提示不从疑问、猜测、对白、否定、未入画的角色或同页醒来推断',()=>{
+  for(const text of ['小猫还在睡？','我猜小猫还在睡呢！','她说：“小猫还在睡呢！”','小猫没睡。','小猫还在睡。铃响了，它醒了！','小猫还在睡。小猫睁开眼睛。'])
+    assert.deepEqual(sleepingRoles(text,['小猫']),[])
+  assert.deepEqual(sleepingRoles('小猫仍在睡觉。',['小狗']),[])
+  assert.deepEqual(sleepingRoles('小狗仍在睡觉。小猫往前走。',['小猫','小狗']),['小狗'])
 })
 
 test('同一条路跨机位保持路形，候场和起跑按各自拍摄时刻展开，静止和到达不带起跑动作',async()=>{

@@ -1,45 +1,33 @@
-import {useState} from 'react'
+import {Fragment,useState} from 'react'
 import {App,Button,Checkbox,Modal,Segmented,Typography} from 'antd'
 import {AppstoreOutlined,CheckCircleFilled,ExpandOutlined,LeftOutlined,RightOutlined} from '@ant-design/icons'
 import {FormatFields} from './FormatFields'
 import {capabilities,profiles,formatError,formats,frameDimensions,frameFor,kinds,names,printEstimate,ratioLabel,sizeLabel,type BookFormat,type Kind} from '../../../shared/bookFormat'
-import {layouts,pinnedArt,setPin,pixels} from './artPreferences'
+import {pinnedArt,setPin,pixels} from './artPreferences'
+import {displayLayout,layoutChoices,styleChoices,styleFile} from './artChoices'
 import './artPicker.css'
 
 const assets=import.meta.glob<string>('./illustrations/*.webp',{eager:true,query:'?url',import:'default'})
-const files:Record<string,string>={
-  可爱卡通:'cartoon',温柔水彩:'watercolor',儿童蜡笔画:'crayon',毛绒玩具:'plush',立体动画:'animation',剪纸拼贴:'papercut',
-  彩色铅笔:'pencil',轻彩水墨:'ink',手工黏土:'clay',平涂童书:'flat',温暖水粉:'gouache',毛线编织:'knit'
-}
-const layoutHints:Record<string,string>={
-  auto:'按页选择。短对白用气泡，旁白排在图下，长句整段放在图下。',
-  below:'插画无需留字区，正文固定在图下。适合长句和人物较多的画面。',
-  float:'作画时在上方预留空间。阅读时正文统一靠上，可调整全书或某一页的位置。',
-  space:'短句放在画内右侧，插画会预留空间。超过 32 字移到图下。',
-  bubble:'一段用中文双引号标出的短对白可放进气泡。超过 14 字或有多段对白时改到图下。'
-}
+const pictureFor=(file:string,variant='')=>assets['./illustrations/'+file+variant+'.webp']
 
-type Option={key:number|string;name:string;hint:string;picture?:string;layout?:string;purpose?:BookFormat;disabled?:boolean;gemini?:boolean}
-function styleOption(style:string,key:number):Option{
-  const [name,...notes]=style.split('，')
-  return {key,name,hint:notes.join('，'),picture:assets['./illustrations/'+files[name]+'.webp']}
-}
+type Option={key:number|string;name:string;hint:string;use?:string;featured?:boolean;picture?:string;layout?:string;purpose?:BookFormat;disabled?:boolean;gemini?:boolean}
 type Common={preferences?:boolean;styles:string[]}
 export function StyleSelect({styles,value,onChange,exclude,preferences}:Common & {
   value:number;onChange:(n:number)=>void;exclude?:string
 }){
-  const options=styles.map((s,i)=>({...styleOption(s,i),disabled:s===exclude}))
+  const options=styleChoices(styles,exclude).map(item=>({...item,picture:pictureFor(item.file)}))
   return <Picker title={exclude?'新画风':'插画风格'} kind="style" value={value} options={options}
     preferences={preferences} apply={key=>onChange(Number(key))}/>
 }
 export function LayoutSelect({styles,style,value,onChange,preferences}:Common & {
   style:number;value:string;onChange:(layout:string)=>void
 }){
-  const {name:art,picture}=styleOption(styles[style]??styles[0],style)
-  const options=Object.entries(layouts).map(([key,name])=>({key,name,
-    picture:key==='float'?assets['./illustrations/'+files[art]+'-float.webp']:picture,layout:key,hint:layoutHints[key]}))
-  return <Picker title="图文排版" kind="layout" value={value} options={options}
-    preferences={preferences} apply={key=>onChange(String(key))}/>
+  const file=styleFile(styles[style]??styles[0])
+  const selected=displayLayout(value)
+  const options=layoutChoices.map(item=>({...item,layout:item.key,
+    picture:pictureFor(file,item.key==='float'?'-float':'')}))
+  return <Picker title="图文排版" kind="layout" value={selected} options={options}
+    preferences={preferences} apply={key=>onChange(key===selected?value:String(key))}/>
 }
 
 function PrintHint({format,size}:{format:BookFormat;size?:string}){
@@ -55,9 +43,9 @@ export function PurposeSelect({styles,style,layout,value,size,onChange,gemini}:C
 }){
   const [open,toggle]=useState(false)
   const [options,setOptions]=useState(formats)
-  const {name,picture}=styleOption(styles[style]??styles[0],style)
-  const image=(f:BookFormat)=>assets['./illustrations/'+files[name]+(f.width*(f.spread?2:1)<f.height?'-tall':layout==='float'?'-float':'')+'.webp']??picture
-  const items=kinds.map(key=>({key,name:names[key],hint:profiles[key].hint,purpose:options[key],layout,
+  const file=styleFile(styles[style]??styles[0])
+  const image=(f:BookFormat)=>pictureFor(file,f.width*(f.spread?2:1)<f.height?'-tall':layout==='float'?'-float':'')??pictureFor(file)
+  const items=kinds.map(key=>({key,name:names[key],hint:profiles[key].hint,purpose:options[key],layout:layout&&displayLayout(layout),
     gemini,picture:image(options[key])}))
   function show(){
     const pin=pinnedArt().purpose
@@ -65,8 +53,8 @@ export function PurposeSelect({styles,style,layout,value,size,onChange,gemini}:C
     toggle(true)
   }
   return <div className="field purpose-choice">
-    <div className="row"><strong>绘本用途</strong></div>
-    <Button className="purpose-button" aria-label={'绘本用途，当前为'+names[value.kind]} onClick={show}>
+    <div className="row"><strong>使用场景</strong></div>
+    <Button className="purpose-button" aria-label={'使用场景，当前为'+names[value.kind]} onClick={show}>
       <span className="purpose-thumb"><img src={image(value)} alt="" style={{aspectRatio:value.width*(value.spread?2:1)/value.height}}/></span>
       <span className="purpose-line">
         <strong>{names[value.kind]}<span>{value.spread?'两页一图 · 单页':''}{ratioLabel(value)}</span></strong>
@@ -82,7 +70,7 @@ export function PurposeSelect({styles,style,layout,value,size,onChange,gemini}:C
       custom:'按成品比例安排主体，铺满时注意裁边。'
     }[value.kind]}</div>
     <PrintHint format={value} size={gemini?undefined:size}/>
-    {open&&<Gallery title="绘本用途" kind="purpose" options={items} value={value.kind}
+    {open&&<Gallery title="使用场景" kind="purpose" options={items} value={value.kind}
       changeFormat={f=>setOptions({...options,[f.kind]:f})} preferences close={()=>toggle(false)}
       apply={key=>onChange(options[key as Kind])}/>}
   </div>
@@ -113,13 +101,11 @@ function Demo({item}:{item:Option}){
   const {picture,layout}=item
   const image=picture?<img src={picture} alt=""/>:<span className="no-demo">暂无示意图</span>
   if(!layout)return <span className="demo-paint">{image}</span>
-  const bubble=layout==='auto'||layout==='bubble'
+  const bubble=layout==='bubble'
   return <span className={'demo-page demo-'+layout}>
     <span className="demo-art">{image}</span>
-    {bubble&&<span className="demo-talk">一起玩吧！</span>}
-    {layout!=='bubble'&&<span className="demo-copy">
-      {layout==='float'?'蝴蝶飞来啦。':layout==='auto'?'小兔挥了挥手。':'小兔挥挥手，蝴蝶飞来啦。'}
-    </span>}
+    {bubble&&<span className="demo-talk">蝴蝶飞来啦！</span>}
+    <span className="demo-copy">小兔挥挥手。{!bubble&&<>“蝴蝶飞来啦！”</>}</span>
   </span>
 }
 
@@ -139,10 +125,23 @@ function Picker(props:Props){
     {open&&<Gallery {...props} close={()=>toggle(false)}/>}
   </div>
 }
+// 弹层挂载后再定位，避免切换选项时列表跟着跳动。
+function revealStyle(list:HTMLDivElement|null){
+  if(!list)return
+  const frame=requestAnimationFrame(()=>{
+    const tile=list.querySelector('[aria-pressed=true]')?.closest<HTMLElement>('.art-tile')
+    if(tile&&tile.offsetTop+tile.offsetHeight>list.clientHeight)list.scrollTop=tile.offsetTop-4
+  })
+  return ()=>cancelAnimationFrame(frame)
+}
 function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}:Props & {close:()=>void}){
   const {message}=App.useApp()
   const [selected,select]=useState(value)
-  const [pin,fix]=useState(()=>pinnedArt()[kind])
+  const [initialPin]=useState(()=>{
+    const pin=pinnedArt()[kind]
+    return kind==='layout'&&typeof pin==='string'?displayLayout(pin):pin
+  })
+  const [pin,fix]=useState(initialPin)
   const [zoom,setZoom]=useState<number>()
   const large=zoom!==undefined?options[zoom]:undefined
   const chosen=options.find(o=>o.key===selected)??options[0]
@@ -153,19 +152,19 @@ function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}
   const style=kind==='style'
   const purpose=kind==='purpose'
   const [original,seeOriginal]=useState(false)
-  const mode=purpose&&<Segmented aria-label="用途预览" value={original?'raw':'final'}
+  const mode=purpose&&<Segmented aria-label="使用场景预览" value={original?'raw':'final'}
     onChange={key=>seeOriginal(key==='raw')} options={[{label:'成品示意',value:'final'},{label:'无字插画',value:'raw'}]}/>
   const demo=(item:Option)=>purpose?<PurposeDemo item={item} original={original}/>:<Demo item={item}/>
   const isSelected=chosen.key===selected
   function confirm(){
-    if(preferences&&JSON.stringify(pin)!==JSON.stringify(pinnedArt()[kind])&&!setPin(kind,pin))message.warning('浏览器无法保存偏好，已应用到本书。')
+    if(preferences&&JSON.stringify(pin)!==JSON.stringify(initialPin)&&!setPin(kind,pin))message.warning('浏览器无法保存偏好，已应用到本书。')
     apply(chosen.key)
     close()
   }
   function step(direction:number){
     setZoom(i=>((i??0)+direction+options.length)%options.length)
   }
-  return <Modal open centered width={purpose?1060:style?940:830} title={large?large.name:'选择'+title}
+  return <Modal open centered width={purpose?1060:940} title={large?large.name:'选择'+title}
     onCancel={()=>large?setZoom(undefined):close()} className={'art-modal'+(purpose?' format-modal':'')}
     footer={large?<div className="art-footer">
       <Button onClick={()=>setZoom(undefined)}>返回全部</Button>
@@ -179,11 +178,11 @@ function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}
       </div>}
       <div className="art-buttons">
         <Button onClick={close}>取消</Button>
-        <Button type="primary" onClick={confirm} disabled={chosen.disabled||!isSelected||invalid}>{isSelected?'应用'+chosen.name:'请选择用途'}</Button>
+        <Button type="primary" onClick={confirm} disabled={chosen.disabled||!isSelected||invalid}>{isSelected?'应用'+chosen.name:'请选择使用场景'}</Button>
       </div>
     </div>}>
     {purpose&&<div className="row purpose-header">
-      <span>按主要用途选一种，导出时仍可换尺寸。</span>{mode}
+      <span>选好场景后，系统会匹配画幅与构图。导出时仍可换尺寸。</span>{mode}
     </div>}
     {large?<div className={'gallery-large'+(purpose?' large-purpose':'')}>
       <div>{demo(large)}</div>
@@ -194,19 +193,24 @@ function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}
         <Button shape="circle" aria-label="下一款" icon={<RightOutlined/>} onClick={()=>step(1)}/>
       </div>
     </div>:<>
-      {!purpose&&<p className="hint">{style?'用同一幅「小兔和蝴蝶」比较画风。这里是本地示意图，实际效果可用所选模型试画。':'这里决定插画怎样留白和打开绘本时的排版。AI 只画插画，文字由系统叠加，阅读和导出时都可以切换。'}</p>}
-      <div className={'gallery-grid gallery-'+kind}>
-        {options.map((item,index)=><div key={item.key} className="art-tile">
-          <Button className="art-option" aria-pressed={selected===item.key} disabled={!!item.disabled}
-            onClick={()=>select(item.key)} aria-label={item.name}>
-            {demo(item)}
-            <span className="art-name">{item.name}{item.purpose&&<span className="purpose-ratio">{ratioLabel(item.purpose)}</span>}{item.disabled?' · 当前版本':''}
-              {item.key===selected?<CheckCircleFilled/>:<span className="art-ring"/>}
-            </span>
-            {purpose&&<Specs item={item} original={original}/>}
-          </Button>
-          <Button shape="circle" className="art-zoom" aria-label={'放大查看'+item.name} onClick={()=>setZoom(index)} icon={<ExpandOutlined/>}/>
-        </div>)}
+      {!purpose&&<p className="hint">{style?'同一场景，方便比较画风。这里只展示样图，实际效果随绘图模型而变化。':'选择插画为文字留出的位置。阅读和导出时还可以换排版。'}</p>}
+      <div ref={style?revealStyle:undefined} className={'gallery-grid gallery-'+kind}>
+        {options.map((item,index)=><Fragment key={item.key}>
+          {style&&(index===0||options[index-1].featured!==item.featured)&&
+            <strong className="art-group">{item.featured?'推荐画风':'更多画风'}</strong>}
+          <div className="art-tile">
+            <Button className="art-option" aria-pressed={selected===item.key} disabled={!!item.disabled}
+              onClick={()=>select(item.key)} aria-label={item.name}>
+              {demo(item)}
+              <span className="art-name">{item.name}{item.purpose&&<span className="purpose-ratio">{ratioLabel(item.purpose)}</span>}{item.disabled?' · 当前版本':''}
+                {item.key===selected?<CheckCircleFilled/>:<span className="art-ring"/>}
+              </span>
+              {item.use&&<span className="art-use">{item.use}</span>}
+              {purpose&&<Specs item={item} original={original}/>}
+            </Button>
+            <Button shape="circle" className="art-zoom" aria-label={'放大查看'+item.name} onClick={()=>setZoom(index)} icon={<ExpandOutlined/>}/>
+          </div>
+        </Fragment>)}
       </div>
       {chosen.purpose&&changeFormat&&<FormatFields value={chosen.purpose} onChange={f=>{
         if(matches)fix(f)

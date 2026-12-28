@@ -4,8 +4,9 @@ import { serviceModel } from './connection.mjs'
 import { imageOptions } from '../provider.mjs'
 import { friendly, Notice, TextLengthLimit } from '../errors.ts'
 import { readingBudget, wordCount } from '../../shared/readingDensity.ts'
-import { audiences, defaultAudience, testPrompt, writingGuide } from '../story.mjs'
-import { chatPrompt, parseReply } from '../chat/replies.ts'
+import { audiences, defaultAudience, testPrompt } from '../story.mjs'
+import { chatPrompt, parseReply, replyFormat, titleStory } from '../chat/replies.ts'
+import { lookupGuide, storyBrief } from '../chat/writing.ts'
 import type { ChatHistory } from '../chat/history.mjs'
 import { rewriteBook, rewritePage, rewriteScenes, suggestPlan } from '../planning.mjs'
 import type { DrawQueue } from '../drawing/queue.ts'
@@ -159,7 +160,7 @@ export class ModelService {
       const instruction='请在保留原故事的基础上，适度精简为适合 '+audiences[audience]+' 共读、能用 '+images+' 幅插画讲清的版本。'+
         '正文可参考 '+goal+' 字左右，宁可保留关键情节，也不要机械凑字数。每幅通常不超过 '+high+' 字，按动作转折和情绪安排长短，给高潮和反应留出翻页空间。'+
         '精简重复修饰和旁枝，保留主角、起因、关键行动、典型对白、前因后果与原结局。按情节自然分段，正文不加页码和说明。'
-      const prompt=chatPrompt([],instruction,'',{title,content:story,role:'assistant'})
+      const prompt=chatPrompt([],instruction,audience,{title,content:story,role:'assistant'})
       const answer=parseReply(await this.text.complete(group,prompt,4800))
       if(!answer.title||answer.content.length>6000||wordCount(answer.content)>=words)
         throw new Notice('这次没有得到更短的完整正文，原稿已保留。')
@@ -171,10 +172,12 @@ export class ModelService {
     return this.withText(input, async group => {
       const title = input.title?.trim()
       if (!title || title.length>60) throw new Notice('请填写书名。')
-      const prompt = ['根据给定书名写适合目标年龄的中文绘本故事。遇到经典故事时，优先联网搜索可靠原文或正式版本，再按共读年龄、故事结构和用户要求智能取舍。保留主线、关键转折和合适的结局。已指定版本时优先遵循。确认是原创题目时再原创。',writingGuide(input.audience),
-        '只输出正文，不要书名、页码和解释，不虚构原文出处。',JSON.stringify({title})].join('\n')
-      if(group.protocol==='responses')return this.text.search(group,prompt,3200)
-      return {text:await this.text.complete(group,prompt,3200),searched:false,sources:[]}
+      const search=group.protocol==='responses'
+      const prompt=['请按书名找一篇已有的中文或译成中文的故事，供亲子共读。',lookupGuide(search),
+        storyBrief(title,input.audience),replyFormat,JSON.stringify({title})].join('\n')
+      const result=search?await this.text.search(group,prompt,3200):
+        {text:await this.text.complete(group,prompt,3200),searched:false,sources:[]}
+      return {...result,text:titleStory(result.text)}
     })
   }
 
@@ -190,15 +193,19 @@ export class ModelService {
         throw new Notice('请重新选择对话里的故事成稿。')
       const requestedSearch=input.search===true&&!source
       const search=requestedSearch&&group.protocol==='responses'
-      const prompt=chatPrompt(chat.messages,question,writingGuide(input.audience),source,search)
+      const prompt=chatPrompt(chat.messages,question,input.audience,source,search)
       const response:{text:string;sources?:Array<{url:string;title:string}>;searched?:boolean}=
         search?await this.text.search(group,prompt,4800):
           {text:await this.text.complete(group,prompt,4800),...(requestedSearch&&{searched:false,sources:[]})}
       const answer=parseReply(response.text)
-      if(source&&answer.title)answer.sourceIndex=sourceIndex
+      if(source&&answer.title){
+        answer.sourceIndex=sourceIndex
+        answer.storyMode='revise'
+      }
       if(response.sources?.length)answer.sources=response.sources
       if(response.searched!==undefined)answer.searched=response.searched
-      const result={text:answer.content,title:answer.title,searched:answer.searched,sources:answer.sources}
+      else if(answer.title&&!source)answer.searched=false
+      const result={text:answer.content,title:answer.title,storyMode:answer.storyMode,searched:answer.searched,sources:answer.sources}
       try {
         return {...result,history:chat.append(source?`改写《${source.title}》\n${question}`:question,answer)}
       } catch {

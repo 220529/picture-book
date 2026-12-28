@@ -11,6 +11,29 @@ export class DrawingStore {
     this.db = library.db
   }
 
+  // 计入该版本历次实际发出的请求。并发时间只算一次，排队、批间休息和暂停空档不计。
+  summary(book) {
+    const rows=this.db.prepare(`SELECT p.started,p.finished,p.state,j.state='interrupted' AS interrupted
+      FROM draw_jobs j JOIN draw_pages p ON p.job=j.id
+      WHERE j.book=? AND p.state!='queued' ORDER BY p.started`).all(book)
+    const now=Date.now()
+    let duration=0,end=0,saved=0,last=null,active=false,missing=false
+    for(const row of rows){
+      const sending=row.state==='sending'
+      const until=sending?now:row.finished
+      if(sending)active=true
+      if(row.state==='saved'){
+        saved++
+        if(row.finished!=null)last=Math.max(last??0,row.finished)
+      }
+      // 服务中断后恢复的未确认请求没有可信的结束时间，不能把停机期间算进去。
+      if(row.started==null||until==null||until<row.started||row.state==='unknown'&&row.interrupted){missing=true;continue}
+      duration+=Math.max(0,until-Math.max(row.started,end))
+      end=Math.max(end,until)
+    }
+    return {started:rows.find(row=>row.started!=null)?.started??null,last,saved,active,duration:missing||!rows.length?null:duration}
+  }
+
   latest(book) {
     const task = this.db.prepare(`SELECT id,state,provider,model,concurrency,created,finished
       FROM draw_jobs WHERE book=? ORDER BY id DESC LIMIT 1`).get(book)

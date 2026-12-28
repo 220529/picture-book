@@ -3,8 +3,9 @@ const space='【场景布局】'
 const state='【本页状态】'
 const route='【路线】'
 const view='【视野】'
+export const stateLine=(detail:string)=>state+detail
 export function sceneLines(layout:string,details:string[],path?:string,sight?:string){
-  return [path&&route+path,sight&&view+sight,space+layout,...details.map(text=>state+text)].filter(Boolean).join('\n')
+  return [path&&route+path,sight&&view+sight,space+layout,...details.map(stateLine)].filter(Boolean).join('\n')
 }
 export function splitScene(prompt:string){
   const lines=prompt.split('\n')

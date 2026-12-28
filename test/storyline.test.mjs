@@ -48,7 +48,11 @@ test('先梳理情节再写共读稿，跨段翻页、原文断点和画面一�
   checkSetting(book.pages,setting)
   assert(!book.pages[1].prompt.includes('蓝色帆布衫'))
   const locked={...text,targetPages:2,pageEnds:[3,4]}
-  const kept=await suggestPlan({...locked,adapt:false},async()=>JSON.stringify({...audit,storyline:[{end:3,event:'出发'},{end:4,event:'飞上天'}]}))
+  const kept=await suggestPlan({...locked,adapt:false},async request=>{
+    assert.match(request,/用户已锁定分页/)
+    assert.doesNotMatch(request,/孩子翻页多看懂了什么/)
+    return JSON.stringify({...audit,storyline:[{end:3,event:'出发'},{end:4,event:'飞上天'}]})
+  })
   assert.equal(kept.source,text.story)
   assert.equal(kept.original,undefined)
   assert.equal(kept.pages[0].text.endsWith('线。\n\n'),true)
@@ -60,6 +64,7 @@ test('自动分页尊重情节安排，长场景能同页，短故事能分开�
     const manuscript={...text,story,title:''}
     const book=await suggestPlan(manuscript,async request=>{
       assert.match(request,/像老师给孩子讲故事/)
+      assert.match(request,/孩子翻页多看懂了什么.*合并.*可见的答案.*保留翻页/)
       assert.doesNotMatch(request,/每页约|每幅共读约|必须恰好返回|建议的 end/)
       return JSON.stringify({setting,cast:{},views:[{pages:turns.map((_,i)=>i+1),space:'花园'}],states:[],storyline:turns.map(([end,event])=>({end,event})),
         pages:turns.map(([,event,reading],i)=>({num:i+1,reading,scene:event,roles:[]}))})

@@ -2,25 +2,31 @@ import {useEffect,useRef,useState} from 'react'
 import {Button,InputNumber,Modal,Segmented,Space,Tooltip,Typography} from 'antd'
 import {BookOutlined,CompressOutlined,FullscreenOutlined,MinusOutlined,PlusOutlined} from '@ant-design/icons'
 import type {ChatMessage} from '../api'
+import {storyModes} from '../../../shared/storyMode'
 import {StorySources} from '../shared/StorySources'
 import {compressionRequest,shorterTarget,wordCount} from '../shared/storyText'
 
 function StoryBody({story}:{story:ChatMessage}){
   // 保留复制和导入所需的全部换行，只收紧连续空行的显示高度。
-  return <>
-    <p className="story-body">{story.content.split(/(\n(?:[ \t]*\n)+)/).map((part,i)=>
+  return <p className="story-body">{story.content.split(/(\n(?:[ \t]*\n)+)/).map((part,i)=>
       i%2?<span className="story-gap" key={i}>{part}</span>:part)}</p>
-    <StorySources sources={story.sources} searched={story.searched}/>
-  </>
 }
 
-function Count({story,source}:{story:ChatMessage;source?:ChatMessage}){
+function StoryInfo({story,source}:{story:ChatMessage;source?:ChatMessage}){
   const words=wordCount(story.content)
   const delta=source?words-wordCount(source.content):0
   const difference=delta>0?'多 '+delta+' 字':delta<0?'少 '+(-delta)+' 字':'字数相同'
-  return <Tooltip title={'按文字和数字计数。含标点、空格和换行共 '+story.content.length+' 个字符。'}>
-    <span className="story-length">{words} 字{source&&(' · '+(delta?'比原文':'与原文')+difference)}</span>
-  </Tooltip>
+  const mode=story.sourceIndex!==undefined?'revise':story.storyMode
+  return <Space wrap size={[10,2]} className="story-info">
+    <Tooltip title={mode==='retell'?'AI 用自己的话讲述，措辞和情节可能与书中不同。':'按本次回复标注，网页来源单独列出。'}>
+      <span className="story-length">{mode?storyModes[mode]:'AI 回复'}</span>
+    </Tooltip>
+    <Tooltip title={'按文字和数字计数。含标点、空格和换行共 '+story.content.length+' 个字符。'}>
+      <span className="story-length">{words} 字{source&&(' · '+(delta?'比原稿':'与原稿')+difference)}</span>
+    </Tooltip>
+    {(story.sources?.length||story.searched||!mode||mode==='retell')?
+      <StorySources sources={story.sources} searched={story.searched}/>:null}
+  </Space>
 }
 
 function Copy({story}:{story:ChatMessage}){
@@ -38,7 +44,7 @@ function CompressStory({story,audience,age,close,submit}:Pick<Props,'story'|'aud
   const suggested=shorterTarget(words,audience)
   const [target,setTarget]=useState<number|null>(suggested)
   const valid=target!==null&&Number.isInteger(target)&&target>0&&target<words
-  return <Modal open centered title="压缩原文" width={460} onCancel={close} cancelText="取消" okText="生成精简版"
+  return <Modal open centered title="精简故事" width={460} onCancel={close} cancelText="取消" okText="生成精简版"
     okButtonProps={{disabled:!valid}} onOk={()=>{if(valid)submit(compressionRequest(target,age))}}>
     <p>《{story.title}》 · {words} 字 · {age}共读</p>
     <Space wrap className="compression-options">
@@ -48,8 +54,8 @@ function CompressStory({story,audience,age,close,submit}:Pick<Props,'story'|'aud
       <Button size="small" type="link" onClick={()=>setTarget(suggested)}>按年龄推荐</Button>
       <Button size="small" type="link" onClick={()=>setTarget(Math.floor(words/2))}>减半</Button>
     </Space>
-    {!valid&&<p role="alert" className="error">请填写小于原文字数的正整数。</p>}
-    <p className="hint">将这版原文交给当前文本模型，精简重复描写，保留主线和结局。字数为参考，原文和来源会保留。</p>
+    {!valid&&<p role="alert" className="error">目标字数要比当前故事短，至少 1 字。</p>}
+    <p className="hint">AI 会精简重复描写，保留主线和结局。字数仅供参考，原稿和来源会保留。</p>
   </Modal>
 }
 
@@ -65,7 +71,7 @@ export function StoryReply({story,index,messages,audience,age,blocked,canWrite,m
   const copyToBook=(item:ChatMessage)=><Button type="primary" icon={<BookOutlined/>} disabled={blocked}
     onClick={()=>make(item.title!,item.content)}>用这个故事制作绘本</Button>
   const shrink=(i:number)=><Button disabled={!canWrite||wordCount(messages[i].content)<2} icon={<CompressOutlined/>}
-    onClick={()=>shorten(i)}>压缩原文</Button>
+    onClick={()=>shorten(i)}>精简故事</Button>
   function open(){
     compare(false)
     read(true)
@@ -88,7 +94,7 @@ export function StoryReply({story,index,messages,audience,age,blocked,canWrite,m
   },[reading])
   return <article className="chat-turn assistant manuscript-reply">
     <div className="row story-meta">
-      <Count story={story} source={source}/>
+      <StoryInfo story={story} source={source}/>
       <Space><Button size="small" type="text" onClick={open} icon={<FullscreenOutlined/>}>全屏阅读</Button><Copy story={story}/></Space>
     </div>
     <h2>{story.title}</h2>
@@ -98,12 +104,12 @@ export function StoryReply({story,index,messages,audience,age,blocked,canWrite,m
       {shrink(index)}
       <Button disabled={!canWrite} onClick={rewrite}>改写这版</Button>
     </Space>
-    {story.content.length>6000&&<div className="hint">正文超过 6000 个字符，可压缩或分册制作。</div>}
+    {story.content.length>6000&&<div className="hint">正文超过 6000 个字符，可精简或分册制作。</div>}
     {reading&&<Modal open width="100vw" className="story-reader" onCancel={()=>read(false)}
       title={<div className="row">
-        <Space wrap><span>{current.title}</span><Count story={current} source={original?undefined:source}/><Copy story={current}/></Space>
+        <Space wrap><span>{current.title}</span><StoryInfo story={current} source={original?undefined:source}/><Copy story={current}/></Space>
         <Space>
-          {source&&<Segmented size="small" aria-label="对照原文" value={original?'原文':'新版'} options={['原文','新版']} onChange={v=>compare(v==='原文')}/>}
+          {source&&<Segmented size="small" aria-label="对照原稿" value={original?'原稿':'新版'} options={['原稿','新版']} onChange={v=>compare(v==='原稿')}/>}
           <Button type="text" size="small" aria-label="缩小字号" disabled={font<=16} onClick={()=>size(font-2)} icon={<MinusOutlined/>}/>
           <span className="story-length">{font}px</span>
           <Button type="text" size="small" aria-label="放大字号" disabled={font>=30} onClick={()=>size(font+2)} icon={<PlusOutlined/>}/>

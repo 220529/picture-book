@@ -16,7 +16,7 @@ export function createTextClient(connect = upstream) {
           onResult:value=>{result=value}},connect)
       }catch(error){
         if(error instanceof Notice&&/^\/responses 返回 HTTP (?:400|404|422)\./.test(error.message))
-          throw new Notice('文本服务或中转暂不支持 Responses 联网搜索工具。请检查 3ms 中转是否已开放 web_search。')
+          throw new Notice('当前服务未能使用联网查找。可在「找故事」关闭联网后重试，或切换支持网页搜索的服务。')
         throw error
       }
       return {text,sources:result.sources,searched:result.searched}

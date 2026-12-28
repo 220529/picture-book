@@ -2,6 +2,7 @@ import {useState} from 'react'
 import {App,Button,Checkbox,Space} from 'antd'
 import {DeleteOutlined} from '@ant-design/icons'
 import {api,reason,type Entry} from '../api'
+import {bookTime} from './shelfBooks'
 import {forgetEdition} from '../shared/reading'
 import {shelfPurpose} from '../shared/artPreferences'
 
@@ -9,23 +10,24 @@ type Props={books:Entry[];ids:string[];select:(ids:string[])=>void;close:()=>voi
 export function BatchDelete({books,ids,select,close,refresh}:Props){
   const {modal,message}=App.useApp()
   const [busy,setBusy]=useState(false)
-  const chosen=books.filter(b=>ids.includes(b.id))
+  const chosen=books.filter(book=>ids.includes(book.id))
   const count=chosen.length
   async function remove(){
     if(busy||!count)return
     if(!await modal.confirm({
       title:'将选中的 '+count+' 本绘本移入系统废纸篓？',
       content:<>
-        <p>只删除勾选的版本及其历次配图。应用内无法恢复。</p>
+        <p>会同时移除所选绘本的全部配图，应用内无法恢复。</p>
         <ul className="deletion-list">{chosen.map(b=><li key={b.id}>
-          《{b.title}》 {shelfPurpose(b.size,b.format).label} · {b.style.split('，')[0]} · {b.total} 页
+          《{b.title}》 {b.style.split('，')[0]} · {shelfPurpose(b.size,b.format).label}
+          <div className="hint">{bookTime(b.created)} · {b.total} 幅</div>
         </li>)}</ul>
       </>,
       okText:'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},autoFocusButton:'cancel'
     }))return
     setBusy(true)
     try{
-      await api('books/remove-batch',{ids:chosen.map(b=>b.id)})
+      await api('books/remove-batch',{ids:chosen.map(book=>book.id)})
       for(const book of chosen)forgetEdition(book.storyId,book.id)
       message.success('已将 '+count+' 本绘本移入系统废纸篓')
       close()
@@ -33,7 +35,7 @@ export function BatchDelete({books,ids,select,close,refresh}:Props){
   }
   return <Space size={6} className="batch-actions">
     <Checkbox checked={!!count&&count===books.length} indeterminate={!!count&&count<books.length}
-      disabled={busy||!books.length} onChange={e=>select(e.target.checked?books.map(b=>b.id):[])}>全选</Checkbox>
+      disabled={busy||!books.length} onChange={e=>select(e.target.checked?books.map(book=>book.id):[])}>全选</Checkbox>
     <Button type="text" disabled={busy} onClick={close}>取消</Button>
     <Button danger type="primary" icon={<DeleteOutlined/>} disabled={!count} loading={busy} onClick={remove}>删除 ({count})</Button>
   </Space>

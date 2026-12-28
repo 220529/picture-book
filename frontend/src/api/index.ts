@@ -1,3 +1,4 @@
+import type {StoryMode} from '../../../shared/storyMode.ts'
 import type {VisualSetting} from '../../../shared/visualSetting.ts'
 import type {BookFormat} from '../../../shared/bookFormat.ts'
 import type {StoryNote} from '../../../shared/storyReview.ts'
@@ -8,11 +9,11 @@ export type Drawing={format?:BookFormat;provider:string; model:string; concurren
 export type Art={audience?:number;prefix?:string;layout?:string;freedom?:string}
 export type Manuscript=Art & Pagination & {title:string; story:string; style:number; cast?:string; adapt?:boolean}
 export type StorySource={url:string;title:string}
-export type ChatMessage={role:'user'|'assistant';content:string;title?:string;sources?:StorySource[];searched?:boolean;sourceIndex?:number}
+export type ChatMessage={role:'user'|'assistant';content:string;title?:string;storyMode?:StoryMode;sources?:StorySource[];searched?:boolean;sourceIndex?:number}
 export type Chat={id:string;provider:string;model:string;updated:number;messages:ChatMessage[]}
 export type ChatSession={id:string;title:string;updated:number;revision:number}
 export type ChatHistory={days:string[];day:string;sessions:ChatSession[];active?:Chat}
-export type ChatResult={text:string;title?:string;sources?:StorySource[];searched?:boolean;history?:ChatHistory;unsaved?:boolean}
+export type ChatResult={text:string;title?:string;storyMode?:StoryMode;sources?:StorySource[];searched?:boolean;history?:ChatHistory;unsaved?:boolean}
 export type Edit={num:number;text:string;prompt:string}
 export type Page={num:number;original?:string;layout:string; text:string; prompt:string; image?:string; error?:string; model?:string}
 export type Book={setting?:VisualSetting;original?:string;format?:BookFormat;id:string;audience:number;created:string;layout:string;title:string;style:string;cast:string;pages:Page[]}
@@ -28,6 +29,9 @@ type Task=Drawing & {
 }
 type Review={num:number; job:number; started:number; provider:string; model:string; error:string}
 export type Edition=Pick<Book,'id'|'style'> & {total:number; ready:number}
+export type EditionInfo={
+  started:number|null; finished:number|null; duration:number|null; active:boolean; redrawn:number; bytes:number|null
+}
 export type Entry=Edition & {
   format?:BookFormat
   storyId:string; title:string; cover?:string; size?:string; layout?:string; audience?:number; provider?:string; model?:string; created:string

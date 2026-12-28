@@ -4,6 +4,7 @@ import {CloudDownloadOutlined,InfoCircleOutlined} from '@ant-design/icons'
 import {api,reason,type Art,type Drawing,type Home,type Service,type ServiceInput} from '../api'
 import {useCatalog,type Catalog,type TextChoice} from './catalog'
 import {LayoutSelect} from './ArtPicker'
+import {freedoms} from './artChoices'
 export {StyleSelect} from './ArtPicker'
 export {layouts} from './artPreferences'
 import {drawIssue} from './options'
@@ -14,15 +15,15 @@ export function Field({label,action,children,hint}:{label:ReactNode;action?:Reac
     {children}{hint&&<div className="hint">{hint}</div>}</div>
 }
 export function ArtOptions({data,style,value,onChange,preferences,basic}:{basic?:boolean;data:Home;style:number;value:Art;onChange:(value:Art)=>void;preferences?:boolean}){
+  const freedom=value.freedom??'balanced'
   return <>
     <LayoutSelect styles={data.styles} style={style} value={value.layout??'auto'} preferences={preferences} onChange={layout=>onChange({layout})}/>
     <Field label="目标读者" hint={data.ageHints[value.audience??data.defaultAudience]}>
       <Select aria-label="目标读者" value={value.audience??data.defaultAudience} onChange={audience=>onChange({audience})}
         options={data.audiences.map((label,value)=>({label,value}))}/>
     </Field>
-    <Field label="创作程度">
-      <Select aria-label="创作程度" value={value.freedom??'balanced'} onChange={freedom=>onChange({freedom})}
-        options={[{value:'faithful',label:'忠于原文'},{value:'balanced',label:'适度发挥'},{value:'creative',label:'自由创作'}]}/>
+    <Field label="插画自由度" hint={freedoms.find(o=>o.value===freedom)?.hint}>
+      <Select aria-label="插画自由度" value={freedom} onChange={freedom=>onChange({freedom})} options={freedoms}/>
     </Field>
     {!basic&&<Collapse ghost className="art-options" items={[{key:'prefix',label:'全书插画要求'+(value.prefix?.trim()?' · 已设置':'（选填）'),children:<>
       <Input.TextArea aria-label="全书插画要求" placeholder="例如，主角始终围着绿围巾。天色从浅蓝逐渐变成金黄。" value={value.prefix??''}
@@ -119,7 +120,7 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
     <div className="draw-options">
       <div className="pair">
         <Field label="插画画幅" action={customFrame&&<Button size="small" type="link" onClick={()=>onChange({...value,size:recommended})}>恢复推荐</Button>}
-          hint={customFrame?'与用途推荐值不同，导出铺满时可能裁边。':'控制生成插画的宽高比。'+(recommended?'已按绘本用途匹配，通常无需调整。':'导出尺寸另设。')}>
+          hint={customFrame?'与场景推荐值不同，导出铺满时可能裁边。':'控制生成插画的宽高比。'+(recommended?'已按使用场景匹配，通常无需调整。':'导出尺寸另设。')}>
           <Select aria-label="插画画幅" value={value.size||'auto'} onChange={size=>onChange({...value,size})}
             options={Object.entries(sizes).map(([value,label])=>({value,label:value===recommended?label+'（推荐）':label}))}/></Field>
         <Field label="画质"><Select aria-label="画质" value={value.quality||'auto'} onChange={quality=>onChange({...value,quality})}
