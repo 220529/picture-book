@@ -13,6 +13,9 @@ import type { DrawQueue } from '../drawing/queue.ts'
 import type { createImageClient } from '../provider.mjs'
 import type { createTextClient } from '../text.mjs'
 import type { Kind, ProviderInput, ProviderRegistry, TextProvider } from './registry.ts'
+import type { InspectionInput } from '../../shared/inspection.ts'
+import type { Library } from '../library.mjs'
+import { currentPages, inspectionContent, readInspection } from '../books/inspection.ts'
 
 const bookPromptTimeout=5*60*1000
 type TextInput = {
@@ -129,6 +132,15 @@ export class ModelService {
 
   testText(input: TextInput) {
     return this.withText(input, group => this.text.check(group))
+  }
+
+  inspect(input: InspectionInput, library: Library) {
+    return this.withText({textProvider:input.textProvider}, async group => {
+      currentPages(input,library)
+      const raw=await this.text.complete(group,inspectionContent(input,group),3200,120000)
+      currentPages(input,library)
+      return readInspection(raw,input.num,group.key)
+    })
   }
 
   plan(input: TextInput) {

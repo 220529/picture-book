@@ -7,11 +7,11 @@ import {UsageInfo} from '../shared/UsageInfo'
 import {Field,TextControls,layouts} from '../shared/Controls'
 import {textChoice,rememberText,type TextChoice} from '../shared/catalog'
 
-type Props={setting?:VisualSetting;data:Home;page:Page;cast:string;pages:Page[];style:string;size?:string;format?:BookFormat;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
-export function PageEditor({data,setting,page,cast,pages,style,size,format,prefix,audience,layout,choice,close,save}:Props){
+type Props={setting?:VisualSetting;data:Home;page:Page;instruction?:string;cast:string;pages:Page[];style:string;size?:string;format?:BookFormat;prefix?:string;audience?:number;layout?:string;choice?:TextChoice;close:()=>void;save:(page:Page)=>Promise<void>}
+export function PageEditor({data,setting,page,instruction:initial='',cast,pages,style,size,format,prefix,audience,layout,choice,close,save}:Props){
   const [current,set]=useState({...page,prompt:setting?withoutSetting(page.prompt):page.prompt})
   const [target,select]=useState(()=>choice??textChoice(data,'plan'))
-  const [instruction,change]=useState('')
+  const [instruction,change]=useState(initial)
   const [busy,setBusy]=useState(false)
   const [error,fail]=useState('')
   const group=data.textProviders.find(g=>g.id===target.textProvider&&!g.issue&&!g.needsKey)

@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {positionsFor,savePositions,validPositions} from '../shared/placement.ts'
 import {typefaces,faceOptions,readerSizes,standardText,readerTextKey,readTypography,saveTypography} from '../shared/typography.ts'
-import {wrapText,textSpots} from '../shared/floatText.ts'
+import {fitReadingText,wrapText,textSpots} from '../shared/floatText.ts'
 
 const readerOverlay=readFileSync(new URL('../shared/readerOverlay.css',import.meta.url),'utf8')
 
@@ -115,6 +115,7 @@ ${readerOverlay}
 <script>
 ${wrapText.toString()}
 ${textSpots.toString()}
+${fitReadingText.toString()}
 const typefaces=${JSON.stringify(typefaces)},readerSizes=${JSON.stringify(readerSizes)},standardText=${JSON.stringify(standardText)}
 ${readerTextKey.toString()}
 ${readTypography.toString()}
@@ -162,7 +163,7 @@ const zoom=document.querySelector('#zoom')
 function enlarge(on){
  document.body.classList.toggle('large',on)
  zoom.textContent=on?'返回图文':'看大图'
- if(!on)placeButton()
+ placeButton()
  scrollTo(0,0)
 }
 zoom.onclick=()=>enlarge(!document.body.classList.contains('large'))
@@ -249,7 +250,7 @@ function placeButton(){
    if(!spots.length){
      overlay.dataset.edge=position==='bottom'?'bottom':'top'
      overlay.textContent=text.replace(/\\n+/g,'\\n')
-     overlay.dataset.margin=String(top>height*.4+24&&overlay.scrollHeight>height*.4+1)
+     fitReadingText(overlay,height,top)
    }else{
      delete overlay.dataset.edge
      const s=spots[0]
@@ -268,7 +269,7 @@ function placeButton(){
  page.classList.toggle('placed',!layer.hidden)
  align()
 }
-if(window.ResizeObserver){const observer=new ResizeObserver(placeButton);for(const img of document.images)observer.observe(img)}
+if(window.ResizeObserver){const observer=new ResizeObserver(placeButton);for(const img of document.images)observer.observe(img.parentElement)}
 window.onresize=placeButton
 for(const img of document.images)img.onload=img.onerror=placeButton
 document.onkeydown=e=>{

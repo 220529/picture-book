@@ -5,7 +5,7 @@ import {CloseOutlined,FullscreenExitOutlined,FullscreenOutlined} from '@ant-desi
 import {api,imageUrl,reason,type Detail,type Page} from '../api'
 import {bookmark,rememberPage} from '../shared/reading'
 import {editionOptions} from '../shared/options'
-import {textSpots,type TextSpot} from '../../../shared/floatText'
+import {fitReadingText,textSpots,type TextSpot} from '../../../shared/floatText'
 import {positionsFor,savePositions,type Placement} from '../../../shared/placement'
 import {useTypography} from '../shared/useTypography'
 import {typefaces,faceOptions,readerSizes,standardText,type ReadingText,type Typeface} from '../../../shared/typography'
@@ -40,7 +40,7 @@ function Slide({id,page,mode,young,placement,typography}:{typography:ReadingText
       box.style.setProperty('--image-width',w+'px')
       box.style.setProperty('--image-height',h+'px')
       const overlay=box.querySelector<HTMLElement>('.reader-float[data-edge]')
-      if(overlay)overlay.dataset.margin=String((box.clientHeight-h)/2>h*.4+24&&overlay.scrollHeight>h*.4+1)
+      if(overlay)fitReadingText(overlay,h,(box.clientHeight-h)/2)
       if(mode!=='float'||placement!=='auto')return
       const min=young?21:18
       const size=Math.max(16,Math.round(Math.max(min,Math.min(36,w*.045))*typography.scale))
@@ -56,9 +56,27 @@ function Slide({id,page,mode,young,placement,typography}:{typography:ReadingText
   },[mode,src,text,young,placement,typography])
   const floating=mode==='float'&&!!src&&!broken&&!!text
   const spot=placement==='auto'?match:undefined
+  // 自动避让从可用变为无可用区域时，等 React 恢复原文和 data-edge 后再量一次。
+  useLayoutEffect(()=>{
+    const box=area.current
+    const overlay=box?.querySelector<HTMLElement>('.reader-float[data-edge]')
+    const h=box&&parseFloat(box.style.getPropertyValue('--image-height'))
+    if(box&&overlay&&h)fitReadingText(overlay,h,(box.clientHeight-h)/2)
+  },[spot])
   const quote=mode==='book'&&page.layout==='bubble'?text.match(/“([^”\n]{1,14})”/):null
   const layer=mode==='book'&&width>=300&&src&&!broken?(page.layout==='space'?text:quote?.[1]):undefined
   const caption=layer?(quote?(text.slice(0,quote.index).replace(/[：:]\s*$/,'。')+text.slice(quote.index!+quote[0].length)).trim():''):text
+  // 图下正文和画内对白在大字号下也可能放不下。
+  useLayoutEffect(()=>{
+    const page=area.current?.parentElement
+    if(!page||floating||mode==='only')return
+    const blocks=page.querySelectorAll<HTMLElement>('.reader-caption,.reader-layer')
+    const check=()=>blocks.forEach(el=>{el.dataset.scroll=String(el.scrollHeight>el.clientHeight+1)})
+    const observer=new ResizeObserver(check)
+    blocks.forEach(el=>observer.observe(el))
+    check()
+    return ()=>observer.disconnect()
+  },[layer,caption,mode,floating,typography])
   return <div className="reader-page">
     <div className="reader-stage reader-art" ref={area}>
       {src&&!broken?<><div className="reader-backdrop" style={{backgroundImage:'url("'+src+'")'}}/>

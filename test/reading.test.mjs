@@ -102,9 +102,9 @@ test('离线阅读无法读取像素时仍全图浮字，换位或手动切换�
   const image={clientWidth:1200,clientHeight:720,naturalWidth:1024,naturalHeight:640,
     parentElement:{style:{setProperty(key,value){this[key]=value}}},nextElementSibling:{style:{}}}
   const stage={classList:classes(),querySelector:s=>({'img':image,'.full':{textContent:text},'.reader-float':overlay})[s]}
-  const mode={value:'float'},placement={value:'top'},relocate={}
+  const mode={value:'float'},placement={value:'top'},relocate={},zoom={}
   const document={body:{classList:classes()},images:[image],querySelectorAll:s=>s==='section'?[stage]:[],
-    createElement:()=>({getContext:()=>null}),querySelector:s=>s==='#mode'?mode:s==='#placement'?placement:s==='#relocate'?relocate:{}}
+    createElement:()=>({getContext:()=>null}),querySelector:s=>s==='#mode'?mode:s==='#placement'?placement:s==='#relocate'?relocate:s==='#zoom'?zoom:{}}
   runInNewContext(html.split('<script>')[1].split('</script>')[0],{document,location:{protocol:'file:',hash:''},scrollTo(){},window:{}})
   assert.equal(stage.classList.floated,true)
   assert.equal(overlay.hidden,false)
@@ -118,9 +118,22 @@ test('离线阅读无法读取像素时仍全图浮字，换位或手动切换�
   image.clientWidth=1200
   mode.onchange()
   assert.equal(overlay.dataset.margin,'false')
+  overlay.parentElement=image.parentElement
+  overlay.clientHeight=130
+  mode.onchange()
+  assert.equal(overlay.dataset.fit,'caption')
+  assert.equal(overlay.dataset.scroll,'true')
+  zoom.onclick()
+  assert.equal(overlay.hidden,true)
+  zoom.onclick()
+  assert.equal(overlay.hidden,false)
+  assert.equal(overlay.textContent,text.replace('\n\n','\n'))
+  overlay.scrollHeight=120
   relocate.value='bottom'
   relocate.onchange()
   assert.equal(overlay.dataset.edge,'bottom')
+  assert.equal(overlay.dataset.fit,undefined)
+  assert.equal(overlay.dataset.scroll,undefined)
   relocate.value=''
   relocate.onchange()
   placement.value='auto'

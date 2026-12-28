@@ -20,7 +20,8 @@ import {PurposeSelect} from '../shared/ArtPicker'
 import {SettingEditor} from './SettingEditor'
 import {settingFields} from '../../../shared/visualSetting'
 import {PageEditor} from './PageEditor'
-import {PageTrialImage,SceneTrial,shrinkTrial} from './SceneTrial'
+import {PageTrialImage,SceneTrial} from './SceneTrial'
+import {thumbnail} from '../shared/thumbnail'
 import {StorySources} from '../shared/StorySources'
 import {wordCount} from '../shared/storyText'
 import {PageCount} from './PageCount'
@@ -223,7 +224,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     const payload=src.slice(src.indexOf(',')+1)
     const bytes=payload.length/4*3-(payload.endsWith('==')?2:payload.endsWith('=')?1:0)
     if(bytes<=4*1024*1024)return src
-    const reduced=await shrinkTrial(src)
+    const reduced=await thumbnail(src)
     message.info('试画超过 4 MB，已缩小参考副本。')
     return reduced
   }

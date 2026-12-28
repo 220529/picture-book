@@ -1,6 +1,6 @@
 import {Notice} from './errors.ts'
 import {ageHints,defaultAudience} from './story.mjs'
-import {wordCount} from '../shared/readingDensity.ts'
+import {readingBudget,wordCount} from '../shared/readingDensity.ts'
 
 // 模型看到的是连续的叙事。保留从完整语句回到原文片段的映射，分镜、锁页和存稿共用原文坐标。
 export function storyAnchors(units,{adapt,pageEnds},count){
@@ -25,6 +25,7 @@ export function storyDirection({adapt,audience=defaultAudience,pageEnds},count){
     !count&&!pageEnds?'逐对检查相邻页。遮住文字，孩子翻页多看懂了什么？如果同一幅画已能讲清两段，只是又走了几步、换了景别或重复描述，合并。若前页确实留下一个问题，后页给出可见的答案，或处境、关系发生了重要变化，保留翻页。保留有意义的节奏重复。不要为分开两页编造动作，也不为少一页牺牲悬念。':'',
     '先输出整本的 storyline，按发生顺序每幅一项。event 写清这一段发生了什么变化，例如“风筝断线，伙伴决定去找”，避免只写景别、动作或地点。end 是这段包含的最后一个原文编号，严格递增。第一段从原文开头讲起，每段紧接上一段，覆盖完整原稿。编号只用于定位，一段可跨多个编号。',
     ageHints[audience]+'。',
+    adapt?'适龄讲述中，介绍一家小动物时用“孩子”称呼幼崽，保留具体的亲属关系和称谓。共读正文每幅通常以 '+readingBudget(audience).high+' 字以内为宜。长对白在问答或动作转折处安排翻页，保留关键回应。':'',
     adapt?'情节和翻页点定好以后，像老师给孩子讲故事那样，为每段写能直接朗读的共读正文 reading。用自然的口语、对白和停顿让孩子有机会猜一猜、接一句。讲清谁想做什么、为什么这样做、有什么结果。保留有趣的拟声、标志性对白和原结局。不要写提纲、教学指令或另加说教。':
       '正文逐字保留，reading 一律为 null。分镜不能删改原文。',
     adapt?'每段只讲对应的情节，不能新增剧情、错移事件或提前揭晓。适合朗读的原句可写 null 沿用。长段精简次要修饰和重复动作，避免把原文挤满一页。揭晓时可以只说一句，交代因果时可以多说半句，不要求每段都缩短或一样长。':'尽量在自然停顿处翻页。',

@@ -1,4 +1,4 @@
-/* 上下对齐实际插画边缘。描边跟随字形，长文可以在图层内滚动。 */
+/* 上下对齐实际插画边缘。长文在字号不变的前提下优先完整显示。 */
 .reader-art{container-type:size}
 .reader-art .reader-float[data-edge]{
   --art-w:var(--image-width,100cqw);
@@ -17,6 +17,19 @@
 }
 .reader-art .reader-float[data-edge=top]{top:calc(50% - var(--art-h) * .46)}
 .reader-art .reader-float[data-edge=bottom]{bottom:calc(50% - var(--art-h) * .46)}
-.reader-art .reader-float[data-edge][data-margin=true]{max-height:calc(50cqh - var(--art-h) / 2 - 20px)}
+.reader-art .reader-float[data-edge][data-margin=true]{max-height:calc(50% - var(--art-h) / 2 - 20px)}
 .reader-art .reader-float[data-edge=top][data-margin=true]{top:auto;bottom:calc(50% + var(--art-h) / 2 + 10px)}
 .reader-art .reader-float[data-edge=bottom][data-margin=true]{bottom:auto;top:calc(50% + var(--art-h) / 2 + 10px)}
+.reader-art .reader-float[data-edge][data-fit]{line-height:1.32;text-wrap:wrap}
+.reader-art .reader-float[data-edge][data-fit=caption]{
+  inset:auto 0 0;max-width:none;width:100%;padding:.35em 5%;max-height:60%;
+  background:#fffdf6;text-shadow:none;-webkit-text-stroke:0
+}
+.reader-art:has(.reader-float[data-edge][data-fit=caption]:not([hidden]))>img{height:calc(100% - var(--caption-height))}
+.reader-art:has(.reader-float[data-edge][data-fit=caption]:not([hidden]))>.enlarge{bottom:calc(var(--caption-height) + 10px)!important}
+.reader-art:has(.reader-float[data-edge][data-scroll]:not([hidden])):after{
+  content:"↕ 滚动阅读";position:absolute;bottom:var(--caption-height);left:0;
+  font:14px/1.6 system-ui;color:white;background:#17362ce6;padding:0 8px;pointer-events:none
+}
+/* 试画预览由原图撑开，长文随弹窗一起滚动。 */
+.trial-page .reader-art .reader-float[data-edge][data-fit=caption]{top:100%;bottom:auto;max-height:none}

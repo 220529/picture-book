@@ -1,10 +1,11 @@
-import {useState} from 'react'
+import {useLayoutEffect,useRef,useState} from 'react'
 import {Alert,Button,Checkbox,Input,Modal,Select,Space} from 'antd'
 import {PictureOutlined} from '@ant-design/icons'
 import {api,reason,type Drawing,type Home,type Manuscript,type Trial} from '../api'
 import {Field,layouts} from '../shared/Controls'
 import {drawIssue} from '../shared/options'
 import '../../../shared/readerOverlay.css'
+import {fitReadingText} from '../../../shared/floatText'
 import {Picture} from '../shared/Picture'
 import {formatFromSize,ratioLabel} from '../../../shared/bookFormat'
 import {pixels} from '../shared/artPreferences'
@@ -12,29 +13,25 @@ import {UsageInfo} from '../shared/UsageInfo'
 import {formatDuration} from '../shared/elapsed'
 import {TrialStatus} from '../shared/TrialStatus'
 
-// 只缩小试画生成的参考副本，保留原始宽高比。手选的文件在读取前限制大小。
-export async function shrinkTrial(src:string){
-  const image=new Image()
-  image.src=src
-  await image.decode()
-  const canvas=document.createElement('canvas')
-  const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight))
-  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale))
-  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
-  const context=canvas.getContext('2d')
-  if(!context)throw Error('无法缩小试画，请选择 4 MB 以内的图片。')
-  context.fillStyle='#fff'
-  context.fillRect(0,0,canvas.width,canvas.height)
-  context.drawImage(image,0,0,canvas.width,canvas.height)
-  const output=canvas.toDataURL('image/jpeg',.88)
-  if(!output.startsWith('data:image/jpeg;base64,')||output.length>5592408)throw Error('请另选一张 4 MB 以内的参考图。')
-  return output
-}
-
 // 本页试画直接叠加已确认的原文，不合并进原图或角色参考图。
 export function PageTrialImage({src,text}:{src:string;text?:string}){
   const [hidden,hide]=useState(false)
   const [bottom,move]=useState(false)
+  const layer=useRef<HTMLSpanElement>(null)
+  useLayoutEffect(()=>{
+    const span=layer.current,box=span?.parentElement
+    if(!span||!box)return
+    const measure=()=>{
+      box.style.setProperty('--image-width',box.clientWidth+'px')
+      box.style.setProperty('--image-height',box.clientHeight+'px')
+      fitReadingText(span,box.clientHeight,0)
+      box.parentElement!.style.marginBottom=(span.dataset.fit==='caption'?span.clientHeight+10:10)+'px'
+    }
+    const observer=new ResizeObserver(measure)
+    observer.observe(box)
+    measure()
+    return ()=>{observer.disconnect();box.parentElement?.style.removeProperty('margin-bottom')}
+  },[hidden,bottom,text])
   return <>
     {text&&<div className="row">
       <span className="hint">{hidden?'无字原图':'全图浮字预览'}</span>
@@ -43,10 +40,10 @@ export function PageTrialImage({src,text}:{src:string;text?:string}){
         <Button size="small" onClick={()=>hide(!hidden)}>{hidden?'预览排版':'看原图'}</Button>
       </Space>
     </div>}
-    <div style={{position:'relative',width:'fit-content',maxWidth:'100%',margin:'10px auto'}}>
+    <div className="trial-page" style={{position:'relative',width:'fit-content',maxWidth:'100%',margin:'10px auto'}}>
       <img style={{maxWidth:'100%',maxHeight:'60dvh',display:'block'}} src={src} alt="本页试画"/>
       {text&&!hidden&&<div className="reader-art" style={{position:'absolute',inset:0}}>
-        <span className="reader-float" data-edge={bottom?'bottom':'top'}>{text.trim().replace(/\n+/g,'\n')}</span>
+        <span ref={layer} className="reader-float" data-edge={bottom?'bottom':'top'}>{text.trim().replace(/\n+/g,'\n')}</span>
       </div>}
     </div>
   </>

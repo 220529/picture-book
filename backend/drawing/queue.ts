@@ -189,7 +189,7 @@ export class DrawQueue {
     try {
       const source=job.scenes?.sources.get(page.num)
       const reference=source&&job.scenes?.load(source)
-      const input=reference?{...provider,reference,prompt:page.prompt+'\n附图是同一场景的较早画面。固定背景及构图以附图为准。沿用机位、地平线、固定地标和主体造型。背景不平移、不缩放、不旋转，若有道路，路沿、弯折处和保留的地面标记均留在原位。按本页状态更新道具、角色和动作，去掉本页未出现的对象。'}:{...provider,prompt:page.prompt}
+      const input=reference?{...provider,reference,prompt:page.prompt+'\n附图是同一场景的较早画面。固定背景及构图以附图为准。沿用机位、地平线、固定地标和主体造型。背景不平移、不缩放、不旋转，若有道路，路沿、弯折处和保留的地面标记均留在原位。按本页状态更新道具、角色和动作，去掉本页未出现的对象。沿用未变的门窗、器具和承托面。按新动作移动角色，不挪动地标，不保留旧姿势的肢体或残影。'}:{...provider,prompt:page.prompt}
       requesting=true
       const image = await this.images.generate(input, controller,
         ({ first, bytes }: Download) => Object.assign(progress, { first, bytes }))

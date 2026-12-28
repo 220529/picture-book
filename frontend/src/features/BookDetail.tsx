@@ -8,6 +8,7 @@ import {PurposeTag} from '../shared/PurposeTag'
 import {StoryExport} from './StoryExport'
 import {Editions} from './Editions'
 import {PageEditor} from './PageEditor'
+import {IllustrationReview} from './IllustrationReview'
 import {designing,retryPlan} from './bookTasks'
 import {DrawingStatus} from './TaskStatus'
 import {formatDuration} from '../shared/elapsed'
@@ -54,7 +55,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
   const [drawing,setDrawing]=useState<Drawing>()
   const [error,setError]=useState('')
   const [refreshId,reload]=useState(0)
-  const [editing,edit]=useState<Page>()
+  const [editing,edit]=useState<Page & {suggestion?:string}>()
   const [useRefImage,setUseRefImage]=useState(true)
   const useScenes=useSceneChoice(data.imageProviders.find(g=>g.id===drawing?.provider),drawing?.model)
   const [busy,setBusy]=useState(false)
@@ -153,6 +154,8 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     <div className="row heading"><div><h1>{book.title}</h1><p><PurposeTag format={book.format} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size}/> {book.style.split('，')[0]} · {data.audiences[book.audience]} · {book.format?.spread&&book.pages.length*2+' 页正文 · '}{draft?'草稿 · '+book.pages.length+' 幅待绘制':ready+' / '+book.pages.length+(book.format?.spread?' 幅跨页':' 页')+'已配图'} · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
       <Space wrap>
         {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
+        {ready>0&&<IllustrationReview key={id} book={book} providers={data.textProviders} disabled={!!progress||busy||needsRestart||!!designActive}
+          edit={(page,suggestion)=>edit({...page,suggestion})}/>}
         <ReadButton id={id} storyId={data.shelf.find(b=>b.id===id)?.storyId??id} primary={!left} label={left?'预览绘本':'开始阅读'}/>
       </Space></div>
     <Card className="book-tools" size="small">
@@ -227,7 +230,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         </Space>
       </Card>
     }}</Pages>
-    {editing&&<PageEditor setting={book.setting} page={editing} cast={book.cast} data={data} pages={book.pages}
+    {editing&&<PageEditor setting={book.setting} page={editing} instruction={editing.suggestion} cast={book.cast} data={data} pages={book.pages}
       style={book.style} size={drawing?.size} format={book.format} audience={book.audience} layout={book.layout} close={()=>edit(undefined)}
       save={async({num,text,prompt})=>{
         await api('edit',{id,page:num,text,prompt,before:editing})

@@ -38,7 +38,7 @@ function get(path, res, api) {
 }
 
 async function readBody(req) {
-  const limit = ['/api/test','/api/create','/api/manuscripts/start','/api/manuscripts/reference','/api/manuscripts/adopt'].includes(req.url) ? 6400000 : ['/api/plan','/api/rewrite','/api/plan-ai'].includes(req.url) ? 650000 : 40000
+  const limit = ['/api/test','/api/create','/api/manuscripts/start','/api/manuscripts/reference','/api/manuscripts/adopt','/api/books/inspect'].includes(req.url) ? 6400000 : ['/api/plan','/api/rewrite','/api/plan-ai'].includes(req.url) ? 650000 : 40000
   let raw = ''
   req.setEncoding('utf8')
   for await (const chunk of req) {

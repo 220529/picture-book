@@ -23,7 +23,11 @@
 .reader-stage{flex:1;min-height:0;position:relative;isolation:isolate;display:grid;place-items:center;overflow:hidden;background:#faf8f1}
 .reader-stage img{position:absolute;inset:0;height:100%;width:100%;object-fit:contain}
 .reader-backdrop{position:absolute;inset:-26px;filter:blur(24px);background-size:cover;background-position:center;opacity:.52}
-.reader-caption{max-height:45%;overflow:auto;white-space:pre-line;text-wrap:balance;font:600 calc(var(--reading-scale) * clamp(20px,2.05vw,32px))/1.6 var(--reading-font);overflow-wrap:anywhere;padding:14px 6%}
+.reader-caption{max-height:60%;overflow:auto;white-space:pre-line;text-wrap:balance;font:600 calc(var(--reading-scale) * clamp(20px,2.05vw,32px))/1.6 var(--reading-font);overflow-wrap:anywhere;padding:14px 6%}
+.reader-page:has(.reader-caption[data-scroll=true]) .reader-stage:after,.reader-stage:has(.reader-layer[data-scroll=true]):after{
+  content:"↕ 滚动阅读";position:absolute;left:0;bottom:0;padding:0 8px;pointer-events:none;
+  font:14px/1.6 system-ui;color:white;background:#17362ce6
+}
 .reader-float{position:absolute;border:none;white-space:pre;text-align:left;padding:0;background:transparent}
 .reader-layer{position:absolute;top:9%;padding:12px 16px;background:#fffbeeeb;border-radius:16px;font:600 calc(var(--reading-scale) * clamp(17px,2vw,30px))/1.6 var(--reading-font);overflow-wrap:anywhere;max-height:78%;overflow:auto}
 .reader-layer.bubble{border-radius:30px}

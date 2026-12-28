@@ -30,6 +30,23 @@ export function wrapText(text:string,measure:(s:string)=>number,width:number){
 
 export type TextSpot={x:number;y:number;width:number;lines:string[];ink:string;font:string;leading:number}
 
+// 先利用图外的空白。仍放不下时让插画腾出独立的正文区，保持读者选择的字号。
+export function fitReadingText(overlay:HTMLElement,height:number,margin:number){
+  const data=overlay.dataset
+  delete data.fit
+  delete data.scroll
+  data.margin='false'
+  if(margin>height*.4+24&&overlay.scrollHeight>height*.4+1)data.margin='true'
+  const clipped=()=>overlay.scrollHeight>overlay.clientHeight+1
+  if(!overlay.clientHeight||!clipped())return
+  data.fit='compact'
+  if(!clipped())return
+  data.margin='false'
+  data.fit='caption'
+  overlay.parentElement!.style.setProperty('--caption-height',overlay.clientHeight+'px')
+  if(clipped())data.scroll='true'
+}
+
 // 阅读器也会把这些函数嵌进离线 HTML。函数仅依赖浏览器和这里的其他函数。
 export function textSpots(image:HTMLImageElement|HTMLCanvasElement,w:number,h:number,text:string,size:number,bottom=0,family='"Songti SC","STSong","PingFang SC",serif'):TextSpot[]{
   if(!text.trim()||text.length>150||w<8*size||h-bottom<3*size)return []

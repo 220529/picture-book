@@ -1,5 +1,6 @@
 import {validFormat,capabilities,frameDimensions,frames} from '../shared/bookFormat.ts'
 import { Notice } from './errors.ts'
+import {drawingNotes} from './illustration.mjs'
 
 export const styles = [
   '可爱卡通，圆圆的脸，大大的眼睛，表情一看就懂。用圆润线条和明快色块，背景简单',
@@ -96,7 +97,7 @@ export function arrangement(layout,{frame='',template}={}){
   const portrait=post?'主角和动作集中在画面中下部，正文区域色调浅暖。':video?'主体在画面中段，底部留出平台操作区。':''
   return ({bubble:'说话者靠左，身体和视线服从剧情与行进方向，右上方留一块干净的浅色区域供后期加对白，不画气泡。',
     space:'主体靠左，右侧留出约一半浅色干净背景，供后期添加文字。',
-    float:'画面铺满整页。'+portrait+'全书构图统一在画面上方约'+(post?'四成':video?'三成':'三分之一')+'自然留白，用开阔的天空、墙面或浅色背景容纳正文，长对白适当增加留白，明暗均匀。人物的头脸、手和关键道具避开上方留白区。不要画文字、色块框、气泡或白边。',
+    float:'画面铺满整页。'+portrait+'全书构图统一在画面上方约'+(post?'四成':video?'三成':'三分之一')+'自然留白，用开阔的天空、墙面或浅色背景容纳正文，长对白适当增加留白，明暗均匀。人物的头脸、手和关键道具避开上方留白区。留白也要画满不透明的自然背景。不要画文字、色块框、气泡或白边。',
     auto:'短对白可在右上角留白，主体放在左侧。'})[layout]||''
 }
 // 仅供独立试画。正式分镜和按页试画直接采用已确认的 AI 提示词。
@@ -107,7 +108,7 @@ export function testPrompt(input){
   const art=illustration(input)
   const {style,guide,prefix,intent,frame,layout}=art
   return ['画面背景不明确时优先采用国内儿童熟悉的生活环境和动植物形象。保留正文、参考图和用户指定的特殊文化背景与角色特征。',prefix,cast.trim()&&'只采用本场景登场角色的外观设定。'+cast.trim(),intent,arrangement(layoutFor(layout,prompt),art),guide,frame+'无字绘本插画。'+style+'。'+
-    (reference?'参考上传图片中角色的外观，按新场景安排姿势、视线和背景。':'')+prompt.trim()].filter(Boolean).join('\n')
+    (reference?'参考上传图片中角色的外观，按新场景安排姿势、视线和背景。':'')+prompt.trim(),drawingNotes(prompt)].filter(Boolean).join('\n')
 }
 
 export {storyUnits} from '../shared/pagination.ts'
