@@ -197,8 +197,19 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
   </Card>
 }
 
-export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
+export function Appearance(){
   const {color,change}=useContext(ThemeColor)
+  return <Card size="small" className="appearance"><div className="row">
+      <h3>主题色</h3>
+      <Radio.Group value={color} onChange={event=>change(event.target.value)} aria-label="主题色">
+        <Space wrap>{colors.map(([name,hex])=><Radio.Button key={hex} value={hex}>
+          <span className="swatch" style={{background:hex}}/>{name}
+        </Radio.Button>)}</Space>
+      </Radio.Group>
+    </div></Card>
+}
+
+export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
   const [editor,setEditor]=useState<Service|null|undefined>()
   const {imageProviders,textProviders,configError}=data
   const label=kind==='text'?'文本':'图片'
@@ -209,14 +220,7 @@ export function Services({data,refresh,kind}:Props&{kind:'text'|'image'}){
   return <>
     <div className="row heading"><h1>设置</h1>
       <Button type="primary" icon={<PlusOutlined/>} disabled={!!configError} onClick={()=>setEditor(null)}>添加服务分组</Button></div>
-    <Card size="small" className="appearance"><div className="row">
-      <h3>主题色</h3>
-      <Radio.Group value={color} onChange={event=>change(event.target.value)} aria-label="主题色">
-        <Space wrap>{colors.map(([name,hex])=><Radio.Button key={hex} value={hex}>
-          <span className="swatch" style={{background:hex}}/>{name}
-        </Radio.Button>)}</Space>
-      </Radio.Group>
-    </div></Card>
+    <Appearance/>
     {configError?<Alert type="error" title={configError} description="修正后刷新页面，绘本不受影响。"/>:
       <Tabs activeKey={kind} onChange={key=>{location.hash=key==='text'?'settings/text':'settings'}} items={[
         {key:'image',label:'图片模型（'+imageProviders.length+'）',children:list(imageProviders)},

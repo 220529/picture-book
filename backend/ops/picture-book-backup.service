@@ -1,0 +1,23 @@
+[Unit]
+Description=Encrypted picture book backup and independent copy
+After=postgresql.service
+RequiresMountsFor=/var/lib/picture-book /mnt/picture-book-copy
+
+[Service]
+Type=oneshot
+User=picture-book
+Group=picture-book
+WorkingDirectory=/opt/picture-book/current
+EnvironmentFile=/etc/picture-book/runtime.env
+EnvironmentFile=-/etc/picture-book/backup.env
+Environment=PB_BACKUP_PASSWORD_FILE=/etc/picture-book/backup.pass
+ExecStart=/usr/bin/node /opt/picture-book/current/dist/cli.js scheduled
+TimeoutStartSec=2h
+Restart=on-failure
+RestartSec=5min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/picture-book /mnt/picture-book-copy

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
 import {initialDrawing,baseAddress,drawIssue,shelfStatus} from '../frontend/src/shared/options.ts'
 import {api} from '../frontend/src/api/index.ts'
-import {renderBook} from '../backend/story.mjs'
-import {prepareBook} from '../backend/planning.mjs'
+import {renderBook} from '../local/story.mjs'
+import {prepareBook} from '../local/planning.mjs'
 import {reviewed} from './fixture.mjs'
 
 test('全书已有图也能看见重画中断和待核对提示，保留原图后可直接阅读',()=>{

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Button,Input} from 'antd'
 import {ArrowDownOutlined,ArrowUpOutlined,DeleteOutlined,PlusOutlined} from '@ant-design/icons'
+import {Writing} from './Writing.tsx'
 import {frames,request,RequestError,type Actor,type Book,type Draft,type DraftPage,type Frame,type Receipt,type Run} from './api.ts'
 import {blankPage,coversStory,exampleStory,paginate,shiftBoundary,startDraft} from './story.ts'
 
@@ -9,6 +10,7 @@ type Props={
 }
 export function Editor({actor,edit,sample,run,onOpen,back}:Props){
   const [draft,setDraft]=useState(()=>startDraft(edit,sample))
+  const [model,setModel]=useState(sample?.image_model??'')
   const [count,setCount]=useState(edit?.pages.length??8)
   const [selected,setSelected]=useState((edit?.position??1)-1)
   const [dirty,setDirty]=useState(false)
@@ -99,13 +101,18 @@ export function Editor({actor,edit,sample,run,onOpen,back}:Props){
         result=await request('works/'+edit.id+'/draft',actor,'PUT',{...draft,revision:edit.revision},headers)
       }else if(sample&&!asCopy){
         const {title,story,pages,characters}=draft
-        result=await request('works/'+sample.id+'/apply-settings',actor,'POST',{title,story,pages,characters,revision:sample.revision},headers)
+        result=await request('works/'+sample.id+'/apply-settings',actor,'POST',{title,story,pages,characters,model:model||undefined,revision:sample.revision},headers)
       }else{
         result=await request('works',actor,'POST',draft,headers)
       }
     }catch(error){
       if(error instanceof RequestError&&error.status===409){
         operation.current=undefined
+        if(sample&&error.message.includes('样品模型')){
+          setModel('')
+          setMessage(error.message+'。本页输入已保留。')
+          return
+        }
         setConflict(true)
         setMessage('服务器上的作品已变化。本页输入已保留，可将文字另存为新稿，或退出后重新打开。')
         return
@@ -139,6 +146,10 @@ export function Editor({actor,edit,sample,run,onOpen,back}:Props){
     <div className="editor" inert={saving||!!saved}>
       <section className="panel settings">
         <div className="row"><h2>故事与设定</h2>{!edit&&<Button type="link" onClick={fillExample}>载入 24 页示例</Button>}</div>
+        <Writing actor={actor} run={run} draft={draft} count={count} edit={edit} apply={values=>{
+          change(values)
+          if(values.pages)setSelected(0)
+        }}/>
         <label>绘本名<Input maxLength={120} placeholder="给故事起个名字" value={draft.title} onChange={e=>change({title:e.target.value})}/></label>
         <div className="pair">
           <label>画风<Input value={draft.style} maxLength={200} readOnly={!!sample} onChange={e=>change({style:e.target.value})}/></label>
@@ -146,6 +157,11 @@ export function Editor({actor,edit,sample,run,onOpen,back}:Props){
             {Object.entries(frames).map(([key,name])=><option key={key} value={key}>{name}</option>)}
           </select></label>
         </div>
+        {sample&&<label>样品绘图模型（原设置 {sample.image_model??'未指定'}）
+          <select value={model} onChange={e=>{setModel(e.target.value);change({})}}>
+            <option value="">沿用样品</option>
+            {actor.models.filter(m=>m.kind==='image').map(m=><option key={m.code} value={m.code}>{m.code}</option>)}
+          </select></label>}
         <label>角色设定<Input.TextArea rows={2} maxLength={2000} placeholder="外形、服饰与性格" value={draft.characters}
           onChange={e=>change({characters:e.target.value})}/></label>
         <label>故事原文<Input.TextArea rows={7} maxLength={72000} value={draft.story}

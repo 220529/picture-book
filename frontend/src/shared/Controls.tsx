@@ -1,7 +1,7 @@
 import {useState,type ReactNode} from 'react'
 import {Alert,App,AutoComplete,Button,Collapse,Input,InputNumber,Select,Tooltip,Switch} from 'antd'
 import {CloudDownloadOutlined,InfoCircleOutlined} from '@ant-design/icons'
-import {api,reason,type Art,type Drawing,type Home,type Service,type ServiceInput} from '../api'
+import {api,isOnline,reason,type Art,type Drawing,type Home,type Service,type ServiceInput} from '../api'
 import {useCatalog,type Catalog,type TextChoice} from './catalog'
 import {LayoutSelect} from './ArtPicker'
 import {freedoms} from './artChoices'
@@ -126,12 +126,12 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
         <Field label="画质"><Select aria-label="画质" value={value.quality||'auto'} onChange={quality=>onChange({...value,quality})}
           options={Object.entries(quality).map(([value,label])=>({value,label}))}/></Field>
       </div>
-      <Field label="按待画页数自动并发" hint={'当前最多同时绘制 '+Math.min(group?.limit??data.drawLimits.max,count??data.drawLimits.max,data.drawLimits.max)+' 页。'+
+      {!isOnline()&&<Field label="按待画页数自动并发" hint={'当前最多同时绘制 '+Math.min(group?.limit??data.drawLimits.max,count??data.drawLimits.max,data.drawLimits.max)+' 页。'+
         (value.automatic?'超过 '+data.drawLimits.max+' 页时分批绘制，间隔 3 秒自动继续。':'有空位时自动续画下一页。')}>
         <Switch aria-label="自动并发" checked={!!value.automatic} onChange={automatic=>onChange({...value,automatic})}/>
         {!value.automatic&&<InputNumber aria-label="同时绘制页数" min={1} max={data.drawLimits.max} precision={0} suffix="页"
           value={value.concurrency} onChange={n=>onChange({...value,concurrency:n??0})}/>}
-      </Field>
+      </Field>}
       <p className="hint">可用尺寸、画质和价格取决于所选服务。参数不支持时可选模型默认。</p>
     </div>
     {issue&&<Alert type="warning" title={issue} showIcon/>}

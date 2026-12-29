@@ -1,4 +1,4 @@
-import {imageUrl,type Book} from '../api/index.ts'
+import {isOnline,originalUrl,type Book} from '../api/index.ts'
 import {StoryZip} from '../shared/zip.ts'
 import {capabilities,names,sizeLabel} from '../../../shared/bookFormat.ts'
 import {pageTotal,sheetLabel,type Sheet,type Typesetting} from './storyCards.ts'
@@ -74,9 +74,9 @@ export async function exportStory(book:Book,cards:Sheet[],layout:Typesetting,opt
   if(originals){
     for(const [i,p] of book.pages.entries()){
       signal.throwIfAborted()
-      const ext=p.image?.match(/\.(png|jpeg|webp)$/)?.[1]
+      const ext=isOnline()?'png':p.image?.match(/\.(png|jpeg|webp)$/)?.[1]
       if(!p.image||!ext)throw Error('第 '+p.num+' 页缺少可用插图。')
-      const res=await fetch(imageUrl(book.id,p.image),{signal})
+      const res=await fetch(originalUrl(book.id,p.image),{signal})
       if(!res.ok)throw Error('读取第 '+p.num+' 页原图失败。')
       await zip.add('art/'+num(p.num)+'.'+ext,await res.blob())
       onStep(cards.length+i+1)

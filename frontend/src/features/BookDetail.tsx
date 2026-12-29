@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Alert,App,Button,Card,Progress,Space,Spin,Tag,Checkbox,Popover,Descriptions,Modal,Typography,Dropdown} from 'antd'
 import {DownOutlined,InfoCircleOutlined,SettingOutlined,PauseCircleOutlined,PictureOutlined,RedoOutlined} from '@ant-design/icons'
-import {api,reason,imageUrl,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
+import {api,reason,isOnline,imageUrl,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
 import {ReadButton} from './ReadButton'
 import {Pages,PromptInfo} from '../shared/Pages'
 import {PurposeTag} from '../shared/PurposeTag'
@@ -34,7 +34,13 @@ function Info({info,url}:{info:ImageInfo;url:string}){
     <Descriptions size="small" column={1}
       style={{width:'min(320px, calc(100vw - 56px))',maxHeight:'max(120px, calc(50dvh - 52px))',overflowY:'auto'}}
       styles={{label:{whiteSpace:'nowrap',flexShrink:0},content:{minWidth:0,overflowWrap:'anywhere'}}}
-      items={[
+      items={'reading' in info?[
+        ...(info.sent?[{key:'sent',label:'请求时间',children:new Date(info.sent).toLocaleString('zh-CN')}]:[]),
+        ...(info.model?[{key:'model',label:'请求模型',children:info.model}]:[]),
+        {key:'pixels',label:'阅读图尺寸',children:dimensions||'读取中'},
+        {key:'bytes',label:'阅读图大小',children:info.bytes?(info.bytes/1024).toFixed(1)+' KB':'未知'},
+        ...(info.originalBytes?[{key:'original',label:'原图大小',children:(info.originalBytes/1024).toFixed(1)+' KB'}]:[])
+      ]:[
       {key:'time',label:'生成时间',children:new Date(info.finished).toLocaleString('zh-CN')},
       {key:'provider',label:'服务地址',children:info.origin},
       {key:'model',label:'请求模型',children:info.model},
@@ -49,7 +55,7 @@ function Info({info,url}:{info:ImageInfo;url:string}){
   </Popover>
 }
 
-export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>void}){
+export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:()=>void;tools?:React.ReactNode}){
   const {message,modal}=App.useApp()
   const [detail,setDetail]=useState<Detail>()
   const [drawing,setDrawing]=useState<Drawing>()
@@ -154,7 +160,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
     <div className="row heading"><div><h1>{book.title}</h1><p><PurposeTag format={book.format} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size}/> {book.style.split('，')[0]} · {data.audiences[book.audience]} · {book.format?.spread&&book.pages.length*2+' 页正文 · '}{draft?'草稿 · '+book.pages.length+' 幅待绘制':ready+' / '+book.pages.length+(book.format?.spread?' 幅跨页':' 页')+'已配图'} · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
       <Space wrap>
         {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
-        {ready>0&&<IllustrationReview key={id} book={book} providers={data.textProviders} disabled={!!progress||busy||needsRestart||!!designActive}
+        {ready>0&&!isOnline()&&<IllustrationReview key={id} book={book} providers={data.textProviders} disabled={!!progress||busy||needsRestart||!!designActive}
           edit={(page,suggestion)=>edit({...page,suggestion})}/>}
         <ReadButton id={id} storyId={data.shelf.find(b=>b.id===id)?.storyId??id} primary={!left} label={left?'预览绘本':'开始阅读'}/>
       </Space></div>
@@ -214,7 +220,7 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         </div>:p.error&&<p className="error">{p.error}</p>}
         <Space wrap size={6} className="page-actions">
           <Button size="small" disabled={!!progress||busy||needsRestart||designActive} onClick={()=>edit(p)}>编辑本页</Button>
-          {review&&p.image&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}
+          {review&&p.image&&!isOnline()&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}
           <Space.Compact size="small">
             <Button type="link" disabled={disabled} onClick={()=>run('draw',p.num)}>{review?'重试本页':p.image?'重画本页':'画这一页'}</Button>
             {p.image&&previous?.image&&<Dropdown trigger={['click']} disabled={disabled} menu={{items:[{
@@ -236,6 +242,6 @@ export function BookDetail({data,id,refresh}:{data:Home;id:string;refresh:()=>vo
         await api('edit',{id,page:num,text,prompt,before:editing})
         reload(i=>i+1)
       }}/>}
-    <p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>
+    {tools??<p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>}
   </>
 }

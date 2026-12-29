@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { readFile, writeFile, rename, mkdir, rmdir } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
-import { Library } from '../backend/library.mjs'
+import { Library } from '../local/library.mjs'
 import { config, fixture, picture, pixel, reply, story, reviewed } from './fixture.mjs'
 
 function interrupt(phase, count) {

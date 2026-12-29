@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {join} from 'node:path'
 import {readFile} from 'node:fs/promises'
 import {fixture,config,picture,pixel,reply,story,reviewed} from './fixture.mjs'
-import {createHttpServer} from '../backend/http/server.mjs'
-import {renderBook} from '../backend/story.mjs'
-import {materialize,prepareBook} from '../backend/planning.mjs'
+import {createHttpServer} from '../local/http/server.mjs'
+import {renderBook} from '../local/story.mjs'
+import {materialize,prepareBook} from '../local/planning.mjs'
 
 test('默认 4–5 岁，各年龄分页要求交给模型，保留对白和原文',async t=>{
   const requests=[]

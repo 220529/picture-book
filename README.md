@@ -1,25 +1,30 @@
 # 小小绘本馆
 
-给家长和孩子共读的本机应用。可粘贴中文故事，也可用文本 AI 创作，再按页配图。每本书可以单独选择图片服务、模型和并发数。书架可以重读、续画和单独重画一页。
+给家长和孩子一起写故事、画绘本、翻书共读。书架、找故事、制作绘本、阅读、导出和主题沿用 `master` 的界面。当前分支默认启动带账号的 NestJS 服务，已在本机演练，尚未部署。
 
-**继续线上版改造**　先看[线上版实施任务清单](线上版实施任务清单.md)，从顶部接续点开始，按验收结果更新阶段状态。
+**在这台 Mac 上看效果**　双击 [预览绘本.command](预览绘本.command)，等 Chrome 打开书架。点《山坡上的蓝花》开始阅读，或打开《秋天的口袋》试画。本次体验免输密码，使用临时书库、模拟写作和绘图，不碰私人书库。**关闭体验窗口后清空临时作品。**
 
-**线上产品定位为通用 AI 内容创作工具。** 先做绘本，后续创作类型各自独立。参见[首版工程与实测](design/online/README.md)、[作品、样品与模板](系统长期规划与治理.md#各类作品如何独立创作)和[上线验证清单](上线验证清单.md)。线上自用期只保留当前稿，删除不可恢复。这些是设计决策。`master` 仍运行本机免登录版，使用下文的本机书库和系统废纸篓，不能直接对外开放。继续本机开发请看[创作与交付进度](绘本创作与交付路线图.md#开发进度)和[换机开发步骤](#换机开发)。
-
-默认按 **4–5 岁** 设计。配置好服务后，在「制作绘本」粘贴故事或点「填入小故事」，选择画风，点「生成分镜」。系统会自动安排分页、画面和提示词。分镜完成后查看页数，点「生成绘本」即可绘制。故事出现疑点时先检查正文。**分镜、试画和绘制可能分别收费。**
+[一页部署方案](线上版部署方案.md) · [实施进度](线上版实施任务清单.md) · [验证记录](上线验证清单.md) · [工程设计](design/online/README.md) · [部署与回退](backend/ops/执行步骤.md)
 
 ## 使用
 
-本机使用 Node.js 24 和 pnpm 10。首次使用安装依赖。以后在项目根目录执行 `npm start` 即可重新构建前端并启动本机服务。
+在新电脑上先准备 Node.js 24、pnpm 10、本机 Docker 和 Chrome，切到 `feat/online-foundation`。首次在项目根目录运行以下命令。
 
 ```sh
-git clone https://github.com/220529/picture-book.git
-cd picture-book
 pnpm install --frozen-lockfile
-npm start
+docker pull postgres:18-alpine
+pnpm preview
 ```
 
-打开 [本机书架](http://localhost:47821/)。按 Ctrl+C 停止从当前终端启动的服务。先等正在绘制的任务完成，再重启后端。
+如果要**保留作品**，首次用 `pnpm bootstrap` 在私人终端设置管理员账号和密码。之后用 `pnpm start`，打开[带账号的本机书架](http://127.0.0.1:3210/)。首次登录后在「设置 → 模型与每日额度」启用模拟写作 `writer` 和模拟绘图 `mock`。此书库从空库开始，删除作品无法撤销。模拟写作返回示例，模拟绘图生成示意图。真实模型和私有 OSS 尚未验收。
+
+从「制作绘本」点「填入小故事」，生成分镜后试画一页。采用满意的试画，再点「生成绘本」。可用「导出绘本」制作排版图包，也可在「分镜、样品与离线包」里确认成品，生成图文包供离线阅读。
+
+## 免登录本机模式
+
+需要继续使用原有 SQLite 书库、本机模型分组或系统废纸篓时，执行 `pnpm start:local`，打开[原本机书架](http://localhost:47821/)。只在本人电脑上使用。此模式由 [local](local/) 提供，默认启动和发布包都不包含它。下文的服务分组、联网检索、识图检查和本机文件操作属于此模式，在线上账号版中尚未开放。两种模式不互相导入数据。
+
+按 Ctrl+C 停止从当前终端启动的服务。先等正在绘制的任务完成，再重启后端。真实分镜、试画和绘制可能分别收费。
 
 ### 设置文本和图片模型
 
@@ -159,58 +164,58 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 ### 换机开发
 
-本机版内测可从空书库开始。首次克隆见[使用](#使用)。已有仓库时，先用 `git status` 确认本地改动已妥善保存，再在项目根目录执行以下命令。
-
-```sh
-git switch master
-git pull --ff-only origin master
-pnpm install --frozen-lockfile
-npm start
-```
-
-打开 [本机书架](http://localhost:47821/)。Git 同步代码和文档，书库、对话、模型密钥和 `output/` 下的本机示例不会随代码同步。开发和离线测试都可以使用空书库。实际调用模型前，在「设置」中配置本机服务。确实需要带走现有绘本时，再按[迁移整份书库的步骤](#换一台-mac-继续使用)操作。
+按[使用](#使用)准备依赖。已有仓库先用 `git status -sb` 核对分支和本地改动，在目标分支上执行 `git pull --ff-only` 和 `pnpm install --frozen-lockfile`。Git 只同步代码和文档。账号版按下文备份与恢复操作，免登录版另见[迁移整份书库](#换一台-mac-继续使用)。
 
 ### 开发服务
 
-新的线上版基础已放在独立的 `online/` 包中，供本机逐步建设和验证。它使用 NestJS + Fastify、PostgreSQL 和模拟图片生成，服务只监听 `127.0.0.1:3210`。运行 `pnpm test:online` 会创建独立临时测试数据库，运行 `pnpm dev:online` 会启动本机开发 API、Worker 和 Docker 数据库。首次使用线上版时，在另一终端运行 `pnpm online:bootstrap`，按提示设置管理员账号和密码，再到线上版页面登录。它可以补设唯一一个尚未设置密码、没有作品的初始管理员。线上版目前没有连接真实模型或 OSS，也未部署。`npm start` 仍启动下方说明的本机免登录版。
+[backend](backend/) 是默认服务。[Nest CLI](backend/nest-cli.json) 构建 API、Worker 和运维入口。[模块注册](backend/src/api/app.module.ts)装配会话、账号、书库和任务，API 同源提供网页和鉴权图片。前端由[同一个应用](frontend/src/app/LibraryApp.tsx)渲染，[接口适配](frontend/online/transport.ts)处理账号、作品、任务与进度。本机 PostgreSQL 18 开发库可保留，回归测试每次使用临时库。
 
-更新线上版代码后，重新运行 `pnpm dev:online` 会自动应用开发库迁移。试用「复制插画」时，先保存一本有缺图页的绘本，再打开本人另一本已有插画的绘本。点图下的「复制插画」，核对文件范围、大小和目标页后确认。目标页保留自己的正文和画面描述。新图复制原图和阅读图，旧单图页只复制阅读图。
+`pnpm start` 构建并启动开发库、API 和 Worker。开发调试可用 `pnpm dev:backend` 和 `pnpm dev:worker` 分别启动进程。开发服务只监听回环地址。使用 `PB_PREVIEW_CHECK=1 ./预览绘本.command` 可无界面检查预览、翻页和制作入口。
 
-**试用 React 工作台**　登录后点「启用模拟绘图」，再点「新建绘本 → 载入 24 页示例 → 保存绘本」。退出重登，重开《山坡上的蓝花》，点「试画本页 → 采用为本页插画 → 生成 23 页缺图」。完成后可进入「共读模式」，或点「确认成品 → 生成图文包 → 下载 ZIP」。使用自己的故事时先填写原文、选择页数，点「按原文分页」，逐页调整正文、画面描述与场景。保存前检查未采用试画和受影响插画的清理提示。
+线上版的回归入口都在项目根目录执行。安装锁定依赖后使用本机 Docker 和已下载的 `postgres:18-alpine`。浏览器脚本默认使用本机 Chrome。
 
-分镜可在相邻两页间移动段落。保存时网络中断，保留本页内容并原样重试即可核对原提交。阅读时会记录作者所在页。新生成的 ZIP 解压后，保留 `pages/` 目录，打开 `index.html` 即可离线阅读。
+| 命令 | 结果与范围 |
+| --- | --- |
+| `pnpm --filter picture-book-backend check`、`pnpm test` | 类型检查、构建、迁移 001～017、隔离库和模拟服务，含权限、预算、备份恢复、模型协议与 OSS SDK 离线测试 |
+| `pnpm --filter picture-book-backend browser` | 浏览器桌面和手机视口，含解压断网读包 |
+| `pnpm --filter picture-book-backend mobile` | 两个浏览器会话走完 24 页，3 Mbps 冷启动、翻页和下载 |
+| `pnpm --filter picture-book-backend capacity` | 30 分钟合成阅读、模拟绘制、导出，需保持本机唤醒 |
+| `pnpm --filter picture-book-backend rehearsal` | 生成候选包，独立解压并离线安装生产依赖，验证临时 HTTPS、备份和重启 |
+| `pnpm --filter picture-book-backend snapshot` | 输出当前发布 ZIP、版本号和 SHA-256，产物只保存在本机 |
 
-绘制或复制遇到延迟时，重新打开目标绘本可刷新进度或取消排队页。「创作任务」列出本人未完成和待核账的作品。管理员在「管理中心」查看本库积压、最长上传等待、待核账数和磁盘余量。开发期上限与故障处理见[任务积压与暂停派发](design/online/README.md#任务积压与暂停派发)。
+在「创作任务」继续已保存的书稿。阅读页自动记住进度。「分镜、样品与离线包」提供相邻页移段、编辑冲突另存、样品套用及插画复制。复制到自己的缺图页时，目标书保留原正文和画面描述。离线包解压后保留 `pages/` 目录，打开 `index.html` 即可阅读。
+
+账号找回、设备和用量在「设置」中。管理员可在「后台任务与本库作品」查看积压和核账。故障处理见[任务积压与暂停派发](design/online/README.md#任务积压与暂停派发)。
 
 **线上版的本机备份与恢复**
 
-- 在项目根目录运行 `pnpm online:backup`，按提示两次输入至少 16 位的独立备份口令。妥善保存口令。每次成功后保留一个当前恢复点，终端显示时间和数量。后台正在处理文件时稍后再试。
-- 受控备份位于 `online/.runtime/backup-dev/`，与开发图片目录分开。首次绑定后，删除作品和停用成员都需要该备份库在线。备份库不可用时操作会失败，恢复连接后重试。
-- 在全新隔离环境中恢复时，先停止源端写入，把完整的最新备份目录放到相同位置。使用空开发库和空的 `online/.runtime/dev/`，直接运行 `pnpm online:restore`，输入原备份口令。命令自动迁移数据库，恢复中断可用相同恢复点重试。随后运行 `pnpm dev:online`，重新登录，核对作品、成员和待核用量，再启用绘图。
-- 用 `pnpm test:online` 在临时环境演练。当前备份手动执行，默认和应用同机。转移时需连同删除和停用记录一起保留，离线另存的旧副本无法跟随源端删除。详见[本机备份与恢复](design/online/README.md#本机备份与恢复)。
+- 在项目根目录运行 `pnpm backup`，按提示两次输入至少 16 位的独立备份口令。妥善保存口令。每次成功后保留一个当前恢复点，终端显示时间和数量。后台正在处理文件时稍后再试。
+- 受控备份位于 `backend/.runtime/backup-dev/`，与开发图片目录分开。首次绑定后，删除作品和停用成员都需要该备份库在线。备份库不可用时操作会失败，恢复连接后重试。
+- 在全新隔离环境中恢复时，先停止源端写入，把完整的最新备份目录放到相同位置。使用空开发库和空的 `backend/.runtime/dev/`，直接运行 `pnpm restore`，输入原备份口令。命令自动迁移数据库，恢复中断可用相同恢复点重试。随后运行 `pnpm start`，重新登录，核对作品、成员和待核用量，再启用绘图。
+- 用 `pnpm test` 在临时环境演练。开发备份默认手动执行。隔离试用提供双副本、[定时任务](backend/ops/picture-book-backup.timer)和[恢复步骤](backend/ops/执行步骤.md)，实机尚未启用。转移时需连同删除和停用记录一起保留，离线另存的旧副本无法跟随源端删除。详见[本机备份与恢复](design/online/README.md#本机备份与恢复)。
 
 **本机免登录版开发**
 
-本机免登录版前后端在同一个 pnpm 工作区。前端使用 React 19、TypeScript、Vite 和 Ant Design 6。后端由 Node.js 24 直接运行，使用 TypeScript 编写路由表、业务服务和绘制队列，使用 JavaScript ES 模块处理 HTTP、SQLite、模型协议和文件读写。日常使用只需 `npm start`。开发时可以在仓库根目录分别启动两个终端，已运行 `npm start` 时可复用其后端。
+本机免登录版前后端在同一个 pnpm 工作区。前端使用 React 19、TypeScript、Vite 和 Ant Design 6。后端由 Node.js 24 直接运行，使用 TypeScript 编写路由表、业务服务和绘制队列，使用 JavaScript ES 模块处理 HTTP、SQLite、模型协议和文件读写。日常使用只需 `pnpm start:local`。开发时可以在仓库根目录分别启动两个终端，已运行 `pnpm start:local` 时可复用其后端。
 
-- `npm run dev:backend` 启动 Node.js 接口服务，端口 47821。后端改动需手动重启，避免保存代码时打断绘制。
-- `npm run dev:frontend` 启动 [Vite 开发页](http://localhost:5173/)，代理接口和书籍资源，前端改动自动更新。
-- `npm run check:backend` 检查后端 TypeScript 模块。后端无需单独编译。
-- `npm run build && npm test` 检查前端类型、构建网页并执行离线测试。
+- `pnpm dev:backend:local` 启动 Node.js 接口服务，端口 47821。后端改动需手动重启，避免保存代码时打断绘制。
+- `pnpm dev:frontend:local` 启动 [Vite 开发页](http://localhost:5173/)，代理接口和书籍资源，前端改动自动更新。
+- `pnpm check:local` 检查后端 TypeScript 模块。后端无需单独编译。
+- `pnpm build:local && pnpm test:local` 检查前端类型、构建网页并执行离线测试。
 
 ### 代码入口
 
 | 要调整的功能 | 从哪里看 | 当前职责 |
 | --- | --- | --- |
 | 页面与交互 | [导航和页面入口](frontend/src/app/LibraryApp.tsx)、[功能页面](frontend/src/features/)、[公共控件](frontend/src/shared/Controls.tsx)、[主题](frontend/src/app/theme.ts) | 书架、制作、详情、找故事、设置。全局颜色和控件尺寸在主题文件中调整 |
-| 本机接口 | [启动入口](backend/server.mjs)、[HTTP 服务](backend/http/server.mjs)、[路由表](backend/http/routes.ts)、[前端请求与类型](frontend/src/api/index.ts) | 启动时组装服务。HTTP 层校验来源和请求大小，提供网页和图片，按路由表调用业务服务 |
-| 服务和模型 | [分组管理](backend/models/registry.ts)、[模型服务](backend/models/service.ts)、[连接与校验](backend/models/connection.mjs)、[文本请求](backend/text.mjs)、[图片请求](backend/provider.mjs) | 分别解析两类配置，管理占用状态和试画。Key 只在后端解析，不能随接口响应或离线绘本导出 |
-| 故事与分页 | [故事线](backend/storyline.mjs)、[分镜与改词](backend/planning.mjs)、[正文检查](shared/storyReview.ts) | 先按情节确定翻页点，再生成共读文字，核对页序和原文覆盖范围 |
-| 插画连贯性 | [全书画面设定](backend/setting.mjs)、[视角与状态](backend/continuity.mjs)、[同景识别](shared/scene.ts)、[参考图开关](frontend/src/shared/SceneReference.tsx) | 展开每幅画的固定布局和当页状态，按机位和页序选择参考图 |
-| 版本与阅读 | [版本管理](frontend/src/features/Editions.tsx)、[站内阅读](frontend/src/features/Reader.tsx)、[离线阅读](backend/reader.mjs) | 换画风、重新设计插画、选择版本、阅读排版与翻页 |
-| 文本对话 | [对话历史](backend/chat/history.mjs)、[回复识别](backend/chat/replies.ts)、[上下文选择](backend/chat/context.ts)、[版本与篇幅](backend/chat/writing.ts)、[对话页](frontend/src/features/TextAI.tsx) | 按天保存完整问答，限制每次发送的上下文，分开处理成稿和普通回复 |
-| 绘本和绘制 | [绘本服务](backend/books/service.ts)、[绘制队列](backend/drawing/queue.ts)、[任务记录和恢复](backend/drawing/store.mjs) | 绘本服务选择分组和待画页。队列管理并发、停止和失败。任务记录负责发送前登记、确认图片和重启核对 |
-| 保存与导出 | [书库](backend/library.mjs)、[文件写入](backend/books/files.mjs)、[目录处理](backend/folders.mjs)、[SQLite 表结构](database/schema.sql) | 保存文字与配图、关联书名目录，更新离线阅读文件 |
+| 本机接口 | [启动入口](local/server.mjs)、[HTTP 服务](local/http/server.mjs)、[路由表](local/http/routes.ts)、[前端请求与类型](frontend/src/api/index.ts) | 启动时组装服务。HTTP 层校验来源和请求大小，提供网页和图片，按路由表调用业务服务 |
+| 服务和模型 | [分组管理](local/models/registry.ts)、[模型服务](local/models/service.ts)、[连接与校验](local/models/connection.mjs)、[文本请求](local/text.mjs)、[图片请求](local/provider.mjs) | 分别解析两类配置，管理占用状态和试画。Key 只在后端解析，不能随接口响应或离线绘本导出 |
+| 故事与分页 | [故事线](local/storyline.mjs)、[分镜与改词](local/planning.mjs)、[正文检查](shared/storyReview.ts) | 先按情节确定翻页点，再生成共读文字，核对页序和原文覆盖范围 |
+| 插画连贯性 | [全书画面设定](local/setting.mjs)、[视角与状态](local/continuity.mjs)、[同景识别](shared/scene.ts)、[参考图开关](frontend/src/shared/SceneReference.tsx) | 展开每幅画的固定布局和当页状态，按机位和页序选择参考图 |
+| 版本与阅读 | [版本管理](frontend/src/features/Editions.tsx)、[站内阅读](frontend/src/features/Reader.tsx)、[离线阅读](local/reader.mjs) | 换画风、重新设计插画、选择版本、阅读排版与翻页 |
+| 文本对话 | [对话历史](local/chat/history.mjs)、[回复识别](local/chat/replies.ts)、[上下文选择](local/chat/context.ts)、[版本与篇幅](local/chat/writing.ts)、[对话页](frontend/src/features/TextAI.tsx) | 按天保存完整问答，限制每次发送的上下文，分开处理成稿和普通回复 |
+| 绘本和绘制 | [绘本服务](local/books/service.ts)、[绘制队列](local/drawing/queue.ts)、[任务记录和恢复](local/drawing/store.mjs) | 绘本服务选择分组和待画页。队列管理并发、停止和失败。任务记录负责发送前登记、确认图片和重启核对 |
+| 保存与导出 | [书库](local/library.mjs)、[文件写入](local/books/files.mjs)、[目录处理](local/folders.mjs)、[SQLite 表结构](database/schema.sql) | 保存文字与配图、关联书名目录，更新离线阅读文件 |
 
 用途预设和能力集中在 [formatProfiles.ts](shared/formatProfiles.ts)。[pagination.ts](shared/pagination.ts) 允许替换翻页评分函数。导出先算版面、再画成品，最后由 [outputWriters.ts](frontend/src/features/outputWriters.ts) 中的输出模块接收单页图片或画布。新增导出格式可独立实现输出模块。
 
@@ -256,7 +261,7 @@ npm start
 1. **原机先停服。** 在「创作任务」确认分镜、试画和绘制已经结束，保存手改内容，在启动服务的终端按 Ctrl+C。用访达压缩项目根目录的整个 `data` 文件夹。压缩包含明文 Key 和私人故事，请通过加密渠道传输，留在 Git 仓库之外。
 2. **新机更新代码。** 使用 Node.js 24 和 pnpm 10。首次使用按上方安装说明克隆项目，已有仓库则在项目根目录运行 `git pull --ff-only`。执行 `pnpm install --frozen-lockfile`。先不要启动服务。
 3. **恢复书库。** 在仓库外解压，确认其中有 `data/library/books.sqlite`。若目标电脑已有书库，先停止服务并将原来的 `data` 完整备份到仓库外。把解压出的 `data` 放到与 `package.json` 同级的位置，避免出现 `data/data/library`。两份书库不会自动合并。
-4. **核对结果。** 运行 `npm start`，打开 [本机书架](http://localhost:47821/)，检查一本绘本的插图、待办书稿、对话历史和服务分组。确认无误前保留原机副本。如果需要回退，停止服务并换回原先备份的完整目录。
+4. **核对结果。** 运行 `pnpm start:local`，打开 [本机书架](http://localhost:47821/)，检查一本绘本的插图、待办书稿、对话历史和服务分组。确认无误前保留原机副本。如果需要回退，停止服务并换回原先备份的完整目录。
 
 两台电脑的项目绝对路径可以不同。未提交的书稿、浏览器偏好和阅读进度可能只在原浏览器中。若也要带走此前下载的 ZIP、样机或预览，请另行复制所需文件。两台电脑后续做的修改各自保存。
 

@@ -5,9 +5,9 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {readFile,writeFile,stat} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fixture,story,config,pixel,picture,reply,reviewed} from './fixture.mjs'
-import {illustration,renderBook} from '../backend/story.mjs'
-import {prepareBook} from '../backend/planning.mjs'
-import {settings,parseResult} from '../backend/provider.mjs'
+import {illustration,renderBook} from '../local/story.mjs'
+import {prepareBook} from '../local/planning.mjs'
+import {settings,parseResult} from '../local/provider.mjs'
 
 async function waitUntil(check){
   const deadline=Date.now()+2500

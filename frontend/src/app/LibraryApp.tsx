@@ -32,7 +32,11 @@ class PageBoundary extends Component<{children:ReactNode},{failed:boolean}>{
       action={<Button onClick={()=>location.reload()}>重新加载页面</Button>}/>
   }
 }
-export function LibraryApp(){
+type Extensions={
+  settings?:(refresh:()=>void)=>ReactNode
+  bookTools?:(id:string,refresh:()=>void)=>ReactNode
+}
+export function LibraryApp({settings,bookTools}:Extensions={}){
   const [path,setPath]=useState(route)
   const [home,setHome]=useState<Home>()
   const [error,setError]=useState('')
@@ -83,8 +87,8 @@ export function LibraryApp(){
       </div>}
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
       <PageBoundary key={name==='new'?name:path}>
-        <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload}/>:
-          name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
+        <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload} tools={bookTools?.(id,reload)}/>:
+          name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?settings?.(reload)??<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
           !error&&<Spin className="loading"/>}</Suspense>
       </PageBoundary>
     </Layout.Content>

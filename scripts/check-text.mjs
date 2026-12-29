@@ -1,6 +1,6 @@
-import {readAuth,connection} from '../backend/auth.mjs'
-import {Notice} from '../backend/provider.mjs'
-import {listModels,checkStory} from '../backend/text.mjs'
+import {readAuth,connection} from '../local/auth.mjs'
+import {Notice} from '../local/provider.mjs'
+import {listModels,checkStory} from '../local/text.mjs'
 import {fileURLToPath} from 'node:url'
 
 const [id,override,method]=process.argv.slice(2)

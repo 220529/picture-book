@@ -6,9 +6,9 @@ import {basename,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {Readable,duplexPair} from 'node:stream'
 import {request} from 'node:http'
-import {build} from '../backend/server.mjs'
+import {build} from '../local/server.mjs'
 
-import {storyUnits} from '../backend/story.mjs'
+import {storyUnits} from '../local/story.mjs'
 
 // 模拟已审核的分镜，每段一页。队列、导出与恢复测试无需真实模型。
 export function reviewed(source){

@@ -6,7 +6,7 @@ import {config,fixture,reply} from './fixture.mjs'
 import {formats} from '../shared/bookFormat.ts'
 import {pageDensity} from '../shared/readingDensity.ts'
 import {suggestEnds,storyUnits} from '../shared/pagination.ts'
-import {testPrompt} from '../backend/story.mjs'
+import {testPrompt} from '../local/story.mjs'
 import {currentPreview} from '../frontend/src/features/draft.ts'
 import {readings} from '../frontend/src/features/storyRuby.ts'
 

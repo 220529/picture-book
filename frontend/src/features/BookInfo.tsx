@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {Button,Popover,Spin} from 'antd'
 import {InfoCircleOutlined} from '@ant-design/icons'
-import {api,reason,type EditionInfo,type Entry,type Job} from '../api'
+import {api,isOnline,reason,type EditionInfo,type Entry,type Job} from '../api'
 import {formatDuration} from '../shared/elapsed'
 import {ElapsedTime} from '../shared/ElapsedTime'
 import {drawingStatus} from '../shared/options'
@@ -36,7 +36,7 @@ function Details({book,job,provider}:Props){
       <dt>绘制画幅</dt><dd>{pixels(book.size)}</dd>
       {book.model&&<><dt>绘图设置</dt><dd>{provider&&provider+' · '}{book.model}</dd></>}
     </dl>
-    <p className="hint">耗时包含重画和重试，并行只计一次，排队和暂停时间除外。大小只计当前插图和离线阅读文件。</p>
+    <p className="hint">{isOnline()?'耗时含排队、重画和重试，大小只计当前阅读图。':'耗时包含重画和重试，并行只计一次，排队和暂停时间除外。大小只计当前插图和离线阅读文件。'}</p>
   </>
 }
 

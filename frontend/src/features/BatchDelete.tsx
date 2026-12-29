@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {App,Button,Checkbox,Space} from 'antd'
 import {DeleteOutlined} from '@ant-design/icons'
-import {api,reason,type Entry} from '../api'
+import {api,isOnline,reason,type Entry} from '../api'
 import {bookTime} from './shelfBooks'
 import {forgetEdition} from '../shared/reading'
 import {shelfPurpose} from '../shared/artPreferences'
@@ -15,7 +15,7 @@ export function BatchDelete({books,ids,select,close,refresh}:Props){
   async function remove(){
     if(busy||!count)return
     if(!await modal.confirm({
-      title:'将选中的 '+count+' 本绘本移入系统废纸篓？',
+      title:isOnline()?'永久删除选中的 '+count+' 本绘本？':'将选中的 '+count+' 本绘本移入系统废纸篓？',
       content:<>
         <p>会同时移除所选绘本的全部配图，应用内无法恢复。</p>
         <ul className="deletion-list">{chosen.map(b=><li key={b.id}>
@@ -23,13 +23,13 @@ export function BatchDelete({books,ids,select,close,refresh}:Props){
           <div className="hint">{bookTime(b.created)} · {b.total} 幅</div>
         </li>)}</ul>
       </>,
-      okText:'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},autoFocusButton:'cancel'
+      okText:isOnline()?'永久删除':'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},autoFocusButton:'cancel'
     }))return
     setBusy(true)
     try{
       await api('books/remove-batch',{ids:chosen.map(book=>book.id)})
       for(const book of chosen)forgetEdition(book.storyId,book.id)
-      message.success('已将 '+count+' 本绘本移入系统废纸篓')
+      message.success(isOnline()?'已删除 '+count+' 本绘本，正在清理文件':'已将 '+count+' 本绘本移入系统废纸篓')
       close()
     }catch(e){message.error(reason(e))}finally{setBusy(false);refresh()}
   }

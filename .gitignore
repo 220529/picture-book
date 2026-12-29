@@ -20,6 +20,8 @@ books.sqlite-*
 node_modules/
 /.pnpm-store/
 /frontend/dist/
+/backend/dist/
+/backend/.runtime/
 /online/dist/
 /online/.runtime/
 /coverage/

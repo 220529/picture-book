@@ -2,10 +2,50 @@
   "name": "picture-book-backend",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=24"},
-  "scripts": {
-    "start": "node server.mjs",
-    "check": "tsc -p tsconfig.json"
+  "engines": {
+    "node": ">=24"
   },
-  "devDependencies": {"typescript": "5.8.3"}
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "nest build && pnpm --dir ../frontend run build:online",
+    "db:up": "node scripts/local.mjs up",
+    "db:stop": "node scripts/local.mjs stop",
+    "migrate": "tsc && node scripts/local.mjs migrate",
+    "bootstrap": "tsc && node scripts/local.mjs bootstrap",
+    "scheduled": "tsc && node scripts/local.mjs scheduled",
+    "backup": "tsc && node scripts/local.mjs backup",
+    "restore": "tsc && node scripts/local.mjs restore",
+    "dev": "pnpm run build && node scripts/local.mjs dev",
+    "dev:api": "pnpm run build && node scripts/local.mjs api",
+    "dev:worker": "tsc && node scripts/local.mjs worker",
+    "snapshot": "pnpm run build && node scripts/release.mjs",
+    "rehearsal": "pnpm run build && node scripts/local.mjs rehearsal",
+    "capacity": "pnpm run build && node scripts/local.mjs capacity",
+    "mobile": "pnpm run build && node scripts/local.mjs mobile",
+    "browser": "pnpm run build && node scripts/local.mjs browser",
+    "test": "pnpm run build && node scripts/local.mjs test"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-fastify": "12.7.6",
+    "ali-oss": "6.23.0",
+    "fastify": "5.12.10",
+    "fflate": "0.8.4",
+    "pg": "8.23.1",
+    "pngjs": "7.0.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "12.1.0",
+    "@nestjs/schematics": "12.0.13",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@types/pngjs": "6.0.5",
+    "playwright-core": "1.66.1",
+    "typescript": "6.0.3"
+  }
 }

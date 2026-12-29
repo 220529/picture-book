@@ -1,7 +1,7 @@
 import {useEffect,useState,type ReactNode} from 'react'
 import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space} from 'antd'
 import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined,PictureOutlined} from '@ant-design/icons'
-import {api,reason,type Detail,type Home} from '../api'
+import {api,isOnline,reason,type Detail,type Home} from '../api'
 import {Field,TextControls,StyleSelect} from '../shared/Controls'
 import {UsageInfo} from '../shared/UsageInfo'
 import {textChoice,rememberText,newDrawing} from '../shared/catalog'
@@ -66,15 +66,15 @@ export function Editions({controls,detail,data,busy,useScenes,canRedraw,redraw,r
     const ids=all?editions.map(e=>e.id):[book.id]
     if(!await modal.confirm({
       title:all?'删除《'+book.title+'》的全部 '+ids.length+' 个版本？':'删除《'+book.title+'》的「'+name+'」版？',
-      content:'绘本文件将移入系统废纸篓，应用内无法恢复。'+(!all&&multiple?'其他画风不受影响。':''),
-      okText:'移入废纸篓',autoFocusButton:'cancel',okButtonProps:{danger:true},cancelText:'取消'
+      content:(isOnline()?'将永久删除绘本及其专属文件，无法恢复。':'绘本文件将移入系统废纸篓，应用内无法恢复。')+(!all&&multiple?'其他画风不受影响。':''),
+      okText:isOnline()?'永久删除':'移入废纸篓',autoFocusButton:'cancel',okButtonProps:{danger:true},cancelText:'取消'
     }))return
     setWorking(true)
     try{
       await api('books/remove',{id:book.id,ids})
       const story=data.shelf.find(row=>row.id===book.id)?.storyId??book.id
       for(const id of ids)forgetEdition(story,id)
-      message.success('已移入系统废纸篓')
+      message.success(isOnline()?'已删除，正在清理文件':'已移入系统废纸篓')
       location.hash='shelf'
       refresh()
     }catch(e){message.error(reason(e));setWorking(false)}
@@ -91,6 +91,11 @@ export function Editions({controls,detail,data,busy,useScenes,canRedraw,redraw,r
       const {id}=await api<{id:string}>('books/start-design',{
         id:book.id,request:crypto.randomUUID(),latest:editions.at(-1)?.id,
         ...(fresh?{design:design.trim()}:{style}),...choice,render})
+      if(isOnline()){
+        if(location.hash==='#book/'+book.id)location.hash='book/'+id
+        show(undefined)
+        return
+      }
       track(id)
       message.success('已提交插画设计，可在创作任务中查看进度。')
       show(undefined)

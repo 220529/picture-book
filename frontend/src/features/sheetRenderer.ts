@@ -1,4 +1,4 @@
-import {imageUrl,type Book} from '../api/index.ts'
+import {originalUrl,type Book} from '../api/index.ts'
 import {wrapText,textSpots} from '../../../shared/floatText.ts'
 import {capabilities,outputPixels,type BookFormat} from '../../../shared/bookFormat.ts'
 import {typefaces,type Typeface} from '../../../shared/typography.ts'
@@ -39,7 +39,7 @@ export async function renderSheet(book:Book,sheet:Sheet,layout:Typesetting){
   }
   if(!page?.image)throw Error('插图未齐，请先完成绘制。')
   const img=new Image()
-  img.src=imageUrl(book.id,page.image)
+  img.src=originalUrl(book.id,page.image)
   try{await img.decode()}catch{throw Error('第 '+page.num+' 页插图无法读取，请检查后再下载。')}
   const {mode,layer,ruby}=sheet
   let {font:size,lines}=sheet

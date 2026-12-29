@@ -1,21 +1,28 @@
 {
-  "name":"family-picture-book",
-  "private":true,
-  "type":"module",
-  "engines":{"node":">=24"},
-  "packageManager":"pnpm@10.28.1",
-  "scripts":{
-    "start":"npm run build && node backend/server.mjs",
-    "dev:frontend":"npm --prefix frontend run dev",
-    "dev:backend":"node backend/server.mjs",
-    "dev:online":"pnpm --filter picture-book-online dev",
-    "test:online":"pnpm --filter picture-book-online test",
-    "online:bootstrap":"pnpm --filter picture-book-online bootstrap",
-    "online:backup":"pnpm --filter picture-book-online backup",
-    "online:restore":"pnpm --filter picture-book-online restore",
-    "check:backend":"npm --prefix backend run check",
-    "build":"npm --prefix frontend run build",
-    "check:text":"node scripts/check-text.mjs",
-    "test":"node --test test/*.test.mjs"
+  "name": "family-picture-book",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.28.1",
+  "scripts": {
+    "start": "pnpm --filter picture-book-backend dev",
+    "preview": "pnpm --filter picture-book-backend build && cd backend && node scripts/local.mjs preview",
+    "dev:backend": "pnpm --filter picture-book-backend dev:api",
+    "dev:worker": "pnpm --filter picture-book-backend dev:worker",
+    "dev:frontend:local": "pnpm --dir frontend dev",
+    "dev:backend:local": "node local/server.mjs",
+    "check:backend": "pnpm --filter picture-book-backend check",
+    "build": "pnpm --filter picture-book-backend build",
+    "test": "pnpm --filter picture-book-backend test",
+    "bootstrap": "pnpm --filter picture-book-backend bootstrap",
+    "backup": "pnpm --filter picture-book-backend backup",
+    "restore": "pnpm --filter picture-book-backend restore",
+    "start:local": "pnpm run build:local && node local/server.mjs",
+    "check:local": "pnpm --filter picture-book-local check",
+    "build:local": "pnpm --dir frontend run build",
+    "test:local": "node --test test/*.test.mjs",
+    "check:text": "node scripts/check-text.mjs"
   }
 }

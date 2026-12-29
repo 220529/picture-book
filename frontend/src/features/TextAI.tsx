@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Alert,App,Button,Card,Checkbox,ConfigProvider,Dropdown,Input,message as antMessage,Popconfirm,Select,Space,Spin,Tooltip,Typography} from 'antd'
 import {DeleteOutlined,HistoryOutlined,InfoCircleOutlined,PlusOutlined,SendOutlined,SettingOutlined} from '@ant-design/icons'
-import {api,reason,type ChatHistory,type ChatMessage,type ChatResult,type Home} from '../api'
+import {api,isOnline,reason,type ChatHistory,type ChatMessage,type ChatResult,type Home} from '../api'
 import {TextControls} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,type TextChoice} from '../shared/catalog'
 import {draft,importStory} from './draft'
@@ -172,7 +172,7 @@ export function TextAI({data}:{data:Home}){
       <div><h1>找故事</h1><p>输入书名或故事名，AI 会按孩子的年龄来讲。</p></div>
       <Space wrap>
         {active&&<Space className="chat-session"><span className="hint">{history.day}</span>
-          <Popconfirm title="删除这段本机对话？" description="删除后无法恢复。未发送的文字、书稿和绘本都会保留。" okText="删除" cancelText="取消" okButtonProps={{danger:true}} onConfirm={remove}>
+          <Popconfirm title={isOnline()?'删除这段对话？':'删除这段本机对话？'} description="删除后无法恢复。未发送的文字、书稿和绘本都会保留。" okText="删除" cancelText="取消" okButtonProps={{danger:true}} onConfirm={remove}>
             <Button aria-label="删除本次对话" type="text" disabled={blocked} icon={<DeleteOutlined/>}/>
           </Popconfirm></Space>}
         <Button icon={<HistoryOutlined/>} disabled={blocked} onClick={()=>setDrawer(true)}>历史对话</Button>
@@ -245,7 +245,7 @@ export function TextAI({data}:{data:Home}){
           {tooLong&&<p className="error">全文已保留。每条消息最多 6000 字，请分段发送。</p>}
           <div className="row">{hasStoryText(input)&&sourceIndex===undefined&&!unsaved.length?
             <Button type="link" disabled={blocked} title="带到制作页并选中保留原文，此步不调用文本模型" onClick={()=>useStory('',input,true)}>用原文制作绘本</Button>:
-            <span className="hint">{unsaved.length?'回复未保存':active?'已保存到本机':'对话历史保存在本机'}</span>}
+            <span className="hint">{unsaved.length?'回复未保存':isOnline()?'对话仅本人可见':active?'已保存到本机':'对话历史保存在本机'}</span>}
             <Button type="primary" icon={<SendOutlined/>} title="Ctrl / ⌘ + Enter" onClick={()=>send()} loading={busy}
               disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></div>
           <div className="row chat-search-setting">

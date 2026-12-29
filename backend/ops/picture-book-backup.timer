@@ -1,0 +1,10 @@
+[Unit]
+Description=Check picture book recovery point every 12 hours
+
+[Timer]
+OnCalendar=*-*-* 02,14:15:00
+Persistent=true
+Unit=picture-book-backup.service
+
+[Install]
+WantedBy=timers.target

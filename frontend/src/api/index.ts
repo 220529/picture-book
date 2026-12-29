@@ -49,7 +49,9 @@ export type Home=Progress & {
   shelf:Entry[]; imageProviders:Service[]; textProviders:Service[]; configError?:string; styles:string[]; samples:[string,string][]
   drawLimits:{max:number; default:string; total:number}; audiences:string[]; ageHints:string[]; defaultAudience:number
 }
-export type ImageInfo={num:number;model:string;origin:string;quality?:string;size?:string;bytes?:number;started:number;finished:number;versions:number;provider:string}
+export type ImageInfo=
+  | {num:number;model:string;origin:string;quality?:string;size?:string;bytes?:number;started:number;finished:number;versions:number;provider:string}
+  | {num:number;reading:true;model:string|null;sent:string|null;size?:string;bytes:number|null;originalBytes:number|null}
 export type Detail={book:Book;editions:Edition[];hasReference:boolean;imageDetails:ImageInfo[]; folder:string; progress?:Job; drawing?:Drawing; task?:Task; reviews:Review[]; exportPending:boolean}
 export type TextTrial={
   actual:{model:string;effort:string;tier:string}
@@ -57,7 +59,15 @@ export type TextTrial={
 }
 export type Trial={src:string; total:number; bytes:number}
 export type ServiceInput={protocol?:string;id?:string; base?:string; key?:string; name?:string; model?:string; limit?:number}
+export type LibraryTransport={
+  request:(path:string,body?:unknown)=>Promise<unknown>
+  image:(id:string,file:string,original?:boolean)=>string
+}
+let client:LibraryTransport|undefined
+export function connectLibrary(next:LibraryTransport){client=next}
+export const isOnline=()=>!!client
 export async function api<T=void>(path:string,body?:unknown):Promise<T>{
+  if(client)return await client.request(path,body) as T
   const res=await fetch('/api/'+path,body===undefined?{}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error'
   })
@@ -69,5 +79,6 @@ export async function api<T=void>(path:string,body?:unknown):Promise<T>{
   if(!res.ok)throw Error(result.error||'操作失败，请重试。')
   return result
 }
-export const imageUrl=(id:string,file:string)=>'/books/'+id+'/'+file
+export const imageUrl=(id:string,file:string)=>client?client.image(id,file):'/books/'+id+'/'+file
+export const originalUrl=(id:string,file:string)=>client?client.image(id,file,true):imageUrl(id,file)
 export const reason=(e:unknown)=>e instanceof Error?e.message:'操作未完成，请稍后重试。'

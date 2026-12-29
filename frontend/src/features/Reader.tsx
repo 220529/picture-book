@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type Button
 import {Alert,App,Button,Carousel,Drawer,Modal,Popover,Segmented,Select,Spin} from 'antd'
 import type {CarouselRef} from 'antd/es/carousel'
 import {CloseOutlined,FullscreenExitOutlined,FullscreenOutlined} from '@ant-design/icons'
-import {api,imageUrl,reason,type Detail,type Page} from '../api'
+import {api,imageUrl,isOnline,reason,type Detail,type Page} from '../api'
 import {bookmark,rememberPage} from '../shared/reading'
 import {editionOptions} from '../shared/options'
 import {fitReadingText,textSpots,type TextSpot} from '../../../shared/floatText'
@@ -102,6 +102,8 @@ export default function Reader({id,storyId,close}:ReaderProps){
   const [typography,setTypography]=useTypography(device)
   const [positions,adjust]=useState(()=>positionsFor(id))
   const [positionOpen,showPosition]=useState(false)
+  // 首张大图先占用网络，显示后再加载相邻页。
+  const [ready,loaded]=useState('')
   const [initial,start]=useState(0)
   const [current,move]=useState(0)
   const [full,expand]=useState(false)
@@ -181,7 +183,9 @@ export default function Reader({id,storyId,close}:ReaderProps){
   </div>
   return <Modal open centered width="96vw" className={'reader-modal'+(full?' is-full':'')} footer={null} closable={false}
     afterOpenChange={open=>{if(open)panel.current?.focus()}} onCancel={close} aria-label="阅读绘本" mask={{closable:false}}>
-    <div className="reader-panel" ref={panel}
+    <div className="reader-panel" ref={panel} onLoadCapture={e=>{
+      if(isOnline()&&e.target instanceof HTMLImageElement)loaded(version)
+    }}
       style={{'--reading-font':typefaces[typography.face].family,'--reading-scale':typography.scale} as CSSProperties} tabIndex={-1}>
         <div className="reader-bar" role="group" aria-label="阅读工具">
           <h2 title={book?.title}>{book?.title||'阅读绘本'}</h2>
@@ -210,7 +214,7 @@ export default function Reader({id,storyId,close}:ReaderProps){
           initialSlide={initial} afterChange={record} infinite={book.pages.length>1} accessibility={false}
           prevArrow={<Arrow aria-label="上一页"/>} nextArrow={<Arrow aria-label="下一页"/>}>
           {book.pages.map((p,i)=><div key={p.num}>
-            {Math.abs(current-i)<=1||Math.abs(current-i)===book.pages.length-1?
+            {i===current||((!isOnline()||ready===version||!book.pages[current]?.image)&&(Math.abs(current-i)===1||Math.abs(current-i)===book.pages.length-1))?
               <Slide typography={typography} id={version} page={p} mode={mode} placement={positions.pages[p.num]??positions.base} young={book.audience<2}/>:null}
           </div>)}
         </Carousel>}

@@ -1,4 +1,6 @@
+export type Profile={code:string;preferred:boolean;version:string;remote:boolean;fen:number;kind:'text'|'image';enabled:boolean}
 export type Actor={
+  mode:'readonly'|'paused'|'active';models:Profile[];session:string;
   id:string;login:string;role:'admin'|'creator';managesModels:boolean;enabled:boolean;csrf:string
 }
 export type Frame='landscape'|'portrait'|'square'
@@ -6,7 +8,8 @@ export type DraftPage={body:string;prompt:string;scene:string;from:number|null}
 export type Draft={title:string;story:string;style:string;characters:string;frame:Frame;pages:DraftPage[]}
 export type Page={
   num:number;body:string;prompt:string|null;scene:string|null;reading_id:string|null
-  trial_id:string|null;reading_bytes:number|null;original_bytes:number|null
+  drawn_by:string|null;drawn_at:string|null
+  trial_id:string|null;trial_model:string|null;reading_bytes:number|null;original_bytes:number|null
 }
 export type Summary={
   id:string;title:string;editable:boolean;confirmed:boolean;sample:boolean;revision:number
@@ -22,8 +25,12 @@ export type Job={
   pages:{num:number;state:'sending'|'queued'|'done'|'review'|'cancelled';waiting:Delay|null;progress:string|null}[]
 }
 export type Book=Pick<Summary,'id'|'title'|'editable'|'confirmed'|'sample'|'revision'>&{
-  story?:string|null;characters?:string;style:string;frame:Frame;pages:Page[];job?:Job;position?:number
+  image_model?:string|null;story?:string|null;characters?:string;style:string;frame:Frame;pages:Page[];job?:Job;position?:number
 }
+export type Usage={day:string;budget:number;rows:{
+  kind:'image'|'text';quota:number;reserved:number;settled:number;released:number;review:number;charged:number;held:number
+}[]}
+export type Bill={attempt_id:string;usage_day:string;kind:string;model:string;model_version:string;estimate_fen:number;actual_fen:number|null;state:string}
 export type Queue={
   queued:number;sending:number;exports:number;retrying:number;limit:number;reviews:number
   uploading:number;waiting_seconds:number;upload_seconds:number;free_bytes:number|null
@@ -42,6 +49,7 @@ export async function request<T>(path:string,actor?:Actor,method='GET',data?:unk
   if(actor)fields['x-book-csrf']=actor.csrf
   if(data!==undefined)fields['content-type']='application/json'
   const res=await fetch('/api/'+path,{method,headers:fields,body:JSON.stringify(data)})
+  if(actor&&res.status===401)window.dispatchEvent(new Event('session-ended'))
   const body=await res.json()
   if(!res.ok)throw new RequestError(res.status,body.message||'暂时无法完成')
   return body

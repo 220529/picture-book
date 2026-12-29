@@ -2,9 +2,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { DrawQueue } from '../backend/drawing/queue.ts'
-import { ModelService } from '../backend/models/service.ts'
-import { createImageClient } from '../backend/provider.mjs'
+import { DrawQueue } from '../local/drawing/queue.ts'
+import { ModelService } from '../local/models/service.ts'
+import { createImageClient } from '../local/provider.mjs'
 
 const provider = { id: 'shared', limit: 1, base: 'https://studio.invalid/v1', model: 'demo', key: 'fixture' }
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='

@@ -1,10 +1,10 @@
 // 仅供 recovery.test.mjs 在新建的临时书库中运行，不启动 HTTP 或访问真实服务。
 import { basename, join } from 'node:path'
 import { writeSync } from 'node:fs'
-import { Library } from '../backend/library.mjs'
-import { BookService } from '../backend/books/service.ts'
-import { ProviderRegistry } from '../backend/models/registry.ts'
-import { DrawQueue } from '../backend/drawing/queue.ts'
+import { Library } from '../local/library.mjs'
+import { BookService } from '../local/books/service.ts'
+import { ProviderRegistry } from '../local/models/registry.ts'
+import { DrawQueue } from '../local/drawing/queue.ts'
 import { config, pixel, reviewed } from './fixture.mjs'
 
 const [root, phase] = process.argv.slice(2)
