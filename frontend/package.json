@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:online": "tsc -p online && vite build online --config online/vite.config.mjs",
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {

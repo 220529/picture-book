@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>小小绘本馆 · 创作预览</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#faf8f0;color:#173e39;font:16px/1.6 system-ui,sans-serif}
+    header,main{width:min(1024px,92%);margin:auto}
+    header,.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+    header{padding:28px 0;border-bottom:1px solid #d9dfd4}
+    b.brand{font:700 23px Georgia,serif;letter-spacing:.05em}
+    small,.muted{color:#536a60;font-size:14px}
+    h1,h2,h3,p{margin:0 0 15px}
+    h1{font-size:clamp(26px,4.5vw,42px);letter-spacing:.02em}
+    .columns{display:grid;grid-template-columns:1fr 1fr;gap:30px;align-items:start}
+    .cover{align-self:center;padding:20px 0}
+    .cover svg{width:100%;display:block;margin-bottom:24px}
+    .card,figure{background:white;border:1px solid #e4e4d8;border-radius:20px;padding:24px;margin:0 0 20px}
+    #queueReport{white-space:pre-line;line-height:1.9}
+    label{display:block;font-size:14px;font-weight:600;margin:12px 0}
+    input,textarea,select,button,a{font:inherit;border-radius:9px;padding:10px 14px}
+    input,textarea,select{display:block;width:100%;border:1px solid #ccd6ce;color:inherit;background:#fff;margin-top:5px}
+    textarea{resize:vertical}
+    button,a{display:inline-block;border:0;color:white;background:#146451;font-weight:600;text-decoration:none;cursor:pointer}
+    button.secondary{background:#e6f1e8;color:#164c3e}
+    button.danger{background:#ffede6;color:#983525}
+    button:disabled{opacity:.55;cursor:wait}
+    button:hover,a:hover{filter:brightness(.94)}
+    [hidden]{display:none!important}
+    #notice{margin:12px 0;min-height:26px;color:#96411e;overflow-wrap:anywhere}
+    #shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:12px;margin-bottom:22px}
+    #shelf button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+    #pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:16px}
+    figure{padding:12px;overflow-wrap:anywhere}
+    dialog.card{margin:auto;width:min(92%,460px);color:inherit;overflow-wrap:anywhere}
+    dialog::backdrop{background:#173e3966}
+    #copyForm .bar,figcaption .bar{justify-content:flex-start;margin-top:12px}
+    figure img{width:100%;border-radius:12px} figcaption{padding:10px}
+    code{overflow-wrap:anywhere;white-space:pre-wrap}
+    #controls{justify-content:flex-start} .spaced{margin:18px 0}
+    @media(max-width:720px){.columns{grid-template-columns:1fr;gap:6px}.cover svg{display:none}
+      header{padding:18px 0}.card{padding:18px}.cover{padding:0}#notice:empty{min-height:0}}
+  </style>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header><b class="brand">小小绘本馆</b><small>本机开发 · 模拟绘图 · 不产生模型费用</small>
+  <button id="exit" class="secondary" hidden>退出登录</button></header>
+<main>
+  <div id="notice" role="status"></div>
+  <section class="columns" id="welcome">
+    <div class="cover">
+      <svg viewBox="0 0 480 292" role="img" aria-label="阳光下的山坡与河流">
+        <defs><clipPath id="edge"><rect width="480" height="292" rx="24"/></clipPath></defs>
+        <g clip-path="url(#edge)">
+        <path fill="#d9ece7" d="M0 0H480V292H0Z"/>
+        <circle cx="331" cy="88" r="50" fill="#f4bc65"/>
+        <path fill="#9ac6b4" d="M0 118Q90 50 255 159Q390 75 480 120V292H0Z"/>
+        <path fill="#498874" d="M0 238Q130 185 260 175Q360 170 480 116V292H0Z"/>
+        <path fill="#226258" d="M0 121Q80 160 210 190T480 241V292H0Z"/>
+        <path fill="#f5ebc4" d="M235 185Q320 192 226 211T305 292H126Q40 239 191 213T235 185Z"/>
+        <path fill="#f9edcf" d="M102 164V116L132 90L162 116V179Z"/><path fill="#cc6546" d="M91 119L131 79L174 119Z"/>
+        <path fill="#18453d" d="M122 169V141H139V173Z"/>
+        <g fill="none" stroke="#235652" stroke-width="3" stroke-linecap="round">
+          <path d="M178 54q8-4 16 3q6-9 15-9M222 76q6-3 12 2q4-7 11-7"/>
+        </g></g>
+      </svg>
+      <h1>从两页故事开始</h1>
+      <p class="muted">写下两段文字，在后台生成示意图。确认后可以保存为样品，或下载独立的图文包。</p>
+    </div>
+    <form id="auth" class="card">
+      <h2>账号密码登录</h2>
+      <label>账号<input name="login" value="admin" autocomplete="username" required maxlength="40"></label>
+      <label>密码<input name="password" type="password" minlength="12" maxlength="128" required placeholder="至少 12 位" autocomplete="current-password"></label>
+      <button type="submit" id="enter">登录</button>
+      <p class="muted spaced">首次使用时，在项目根目录运行 <code>pnpm online:bootstrap</code>，按提示设置管理员账号和密码，再回来登录。</p>
+    </form>
+  </section>
+  <section id="studio" hidden>
+    <div class="bar"><h1 id="hello"></h1><button id="toggle" class="secondary" hidden></button></div>
+    <div class="bar spaced"><h2 id="shelfTitle">我的绘本</h2>
+      <div class="bar">
+        <button id="queue" class="secondary" hidden>后台任务</button>
+        <button id="scope" class="secondary" hidden>查看本库全部</button>
+        <button id="create">新建绘本</button>
+      </div>
+    </div>
+    <div id="queueReport" role="status" class="card" hidden></div>
+    <div id="shelf"></div>
+    <form class="card" id="draft" hidden>
+      <h2 id="draftName">两页试作</h2>
+      <div class="columns"><label>绘本名<input name="title" value="山坡上的一天" required maxlength="120"></label>
+        <label>画风<input name="style" value="水彩" required maxlength="200"></label></div>
+      <div class="columns">
+        <div><label>第一页正文<textarea name="first" required maxlength="1500">太阳慢慢爬上山坡。</textarea></label>
+        <label>画面描述<input name="one" value="清晨的山坡和木屋" required maxlength="2000"></label></div>
+        <div><label>第二页正文<textarea name="second" required maxlength="1500">小溪把阳光带到了远方。</textarea></label>
+        <label>画面描述<input name="two" value="小溪流过绿色山谷" required maxlength="2000"></label></div>
+      </div>
+      <button type="submit">保存绘本</button> <button type="button" id="back" class="secondary">取消</button>
+    </form>
+    <article id="book" hidden>
+      <div class="bar"><h2 id="name"></h2><small id="style"></small></div>
+      <div id="task" class="card" hidden>
+        <p id="taskProgress"></p>
+        <button id="refreshTask" class="secondary">刷新进度</button>
+        <button id="stopTask" class="secondary">取消排队页</button>
+      </div>
+      <div id="pages"></div>
+      <div class="bar spaced" id="controls">
+        <button id="edit" class="secondary">编辑当前稿</button>
+        <button id="draw">生成缺失配图</button><button id="confirm">确认成品</button>
+        <button id="sample" class="secondary"></button><button id="apply" class="secondary">用这套设置</button>
+        <button id="pack">生成图文包</button><a hidden id="download">下载 ZIP</a>
+        <button id="delete" class="danger">永久删除</button>
+      </div>
+    </article>
+  </section>
+</main>
+<dialog id="copyDialog" class="card" aria-labelledby="copyTitle">
+  <form id="copyForm">
+    <h2 id="copyTitle">复制插画</h2>
+    <p id="copySummary" class="muted"></p>
+    <label>目标绘本<select id="targetBook" required></select></label>
+    <label>空白页<select id="targetPage" required></select></label>
+    <div class="bar">
+      <button type="submit">复制到这一页</button>
+      <button type="button" id="cancelCopy" class="secondary">取消</button>
+    </div>
+  </form>
+</dialog>
+</body></html>
