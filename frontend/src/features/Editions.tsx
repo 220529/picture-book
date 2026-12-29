@@ -1,5 +1,5 @@
 import {useEffect,useState,type ReactNode} from 'react'
-import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space} from 'antd'
+import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space,type MenuProps} from 'antd'
 import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined,PictureOutlined} from '@ant-design/icons'
 import {api,isOnline,reason,type Detail,type Home} from '../api'
 import {Field,TextControls,StyleSelect} from '../shared/Controls'
@@ -13,9 +13,9 @@ import {drawIssue,editionOptions} from '../shared/options'
 import {designing} from './bookTasks'
 import {DesignStatus} from './TaskStatus'
 
-type Props={controls:ReactNode;detail:Detail;useScenes?:string;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
+type Props={controls:ReactNode;extra?:MenuProps['items'];detail:Detail;useScenes?:string;data:Home;busy:boolean;canRedraw:boolean;redraw:()=>void;refresh:()=>void}
 
-export function Editions({controls,detail,data,busy,useScenes,canRedraw,redraw,refresh}:Props){
+export function Editions({controls,extra,detail,data,busy,useScenes,canRedraw,redraw,refresh}:Props){
   const {book,editions}=detail
   const {message,modal}=App.useApp()
   const [choice,select]=useState(()=>textChoice(data,'plan'))
@@ -110,18 +110,20 @@ export function Editions({controls,detail,data,busy,useScenes,canRedraw,redraw,r
     <div className="row editions">
       {multiple?<Select aria-label="切换画风版本" options={options} value={book.id} disabled={working}
         onChange={id=>{location.hash='book/'+id}}/>:<strong>书页管理</strong>}
-      <Space wrap>
+      <Space wrap size={6}>
         {controls}
         <Button icon={<SkinOutlined/>} disabled={blocked} onClick={()=>{fail('');show('style')}}>换画风另做一本</Button>
-        <Dropdown styles={{root:{zIndex:990,display:open?'none':undefined}}} trigger={['click']} disabled={blocked} menu={{items:[
-          {key:'setting',label:'统一画面设定',icon:<SkinOutlined/>},
-          {key:'design',label:'重新设计插画',icon:<PictureOutlined/>},
-          {key:'copy',label:book.original?'复制共读稿重新分镜':'复制全文重新分镜',icon:<CopyOutlined/>},
-          ...(book.original?[{key:'original',label:'复制原文重新分镜',icon:<CopyOutlined/>}]:[]),
-          {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined/>},
+        <Dropdown styles={{root:{zIndex:990,display:open?'none':undefined}}} trigger={['click']} disabled={blocked}
+          menu={{style:{maxHeight:'75dvh',overflowY:'auto'},items:[
+          ...(extra??[]),
+          {key:'setting',label:'统一画面设定',icon:<SkinOutlined aria-hidden="true"/>},
+          {key:'design',label:'重新设计插画',icon:<PictureOutlined aria-hidden="true"/>},
+          {key:'copy',label:book.original?'复制共读稿重新分镜':'复制全文重新分镜',icon:<CopyOutlined aria-hidden="true"/>},
+          ...(book.original?[{key:'original',label:'复制原文重新分镜',icon:<CopyOutlined aria-hidden="true"/>}]:[]),
+          {key:'redraw',label:'整本重画',disabled:!canRedraw,icon:<ReloadOutlined aria-hidden="true"/>},
           {type:'divider'},
-          {key:'remove',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined/>},
-          ...(multiple?[{key:'all',label:'删除全部版本',danger:true,icon:<DeleteOutlined/>}]:[])
+          {key:'remove',label:multiple?'删除当前版本':'删除绘本',danger:true,icon:<DeleteOutlined aria-hidden="true"/>},
+          ...(multiple?[{key:'all',label:'删除全部版本',danger:true,icon:<DeleteOutlined aria-hidden="true"/>}]:[])
         ],onClick:({key})=>{
           if(key==='copy'||key==='original')void repaginate(key==='original')
           else if(key==='setting')adjust(true)

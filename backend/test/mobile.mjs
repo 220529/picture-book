@@ -39,6 +39,24 @@ async function device(width){
   await page.getByRole('heading',{name:'今天，读个故事吧'}).waitFor()
   return page
 }
+// 同一列表也用于制作页的分镜预览。核对实际卡片序号，不能只看分页上的数字。
+async function checkPages(page,first,last){
+  const grid=page.locator('.pages')
+  const cards=grid.locator('.page-card')
+  await grid.getByText('第 '+first+'–'+last+' 页',{exact:false}).first().waitFor()
+  assert.equal(await page.locator('.ant-pagination').count(),1)
+  assert.deepEqual(await cards.evaluateAll(nodes=>nodes.map(n=>Number(n.querySelector('strong').textContent.match(/第 (\d+)/)[1]))),
+    Array.from({length:last-first+1},(_,i)=>first+i))
+  const rows=await grid.evaluate(el=>{
+    const ends=new Map()
+    for(const card of el.querySelectorAll('.page-card')){
+      const rect=card.getBoundingClientRect()
+      ends.set(Math.round(rect.top),rect.right)
+    }
+    return [...ends.values()].map(x=>Math.round(el.getBoundingClientRect().right-x))
+  })
+  assert(rows.every(space=>Math.abs(space)<=1),'网格行尾有空位 '+rows)
+}
 async function waitImage(page,num){
   await page.waitForFunction(n=>{
     const img=document.querySelector('.reader-panel .slick-current img')
@@ -93,6 +111,9 @@ try{
   await mobile.getByText(/分镜未完成/).first().waitFor()
   await click(mobile,'生成分镜')
   await mobile.getByText(/分镜已保存 · 24 页/).waitFor()
+  await checkPages(mobile,1,4)
+  await mobile.locator('.pages .ant-pagination-next').click()
+  await checkPages(mobile,5,8)
   assert(lost)
   await mobile.unroute('**/api/works')
   assert.equal((await db.tx(q=>q.one('SELECT count(*)::int AS n FROM works'))).n,1)
@@ -102,6 +123,7 @@ try{
   active=desktop
   await nav(desktop,'我的书架')
   await desktop.locator('.task-entry').filter({hasText:'山坡上的蓝花'}).locator('a[href^="#new/"]').first().click()
+  await checkPages(desktop,1,8)
   await click(desktop,'原文与设置')
   await desktop.getByLabel('书名',{exact:true}).fill('跨设备续写')
   await buttons(desktop,'试画本页').first().click()
@@ -111,7 +133,19 @@ try{
   await desktop.getByRole('heading',{name:'跨设备续写',exact:true}).waitFor()
   await buttons(desktop,'开始阅读').waitFor()
   assert.equal(drawn,24)
-  await click(desktop,'分镜、样品与离线包')
+  await desktop.setViewportSize({width:1679,height:961})
+  await desktop.getByRole('button',{name:'收起侧栏'}).click()
+  await checkPages(desktop,1,12)
+  await desktop.locator('.pages .ant-pagination-next').click()
+  await checkPages(desktop,13,24)
+  await desktop.getByRole('button',{name:'展开侧栏'}).click()
+  await checkPages(desktop,11,20)
+  await desktop.locator('.pages .ant-pagination-next').click()
+  await checkPages(desktop,21,24)
+  await desktop.setViewportSize({width:1366,height:844})
+  await checkPages(desktop,17,24)
+  await click(desktop,'导出绘本')
+  await desktop.getByText('离线包',{exact:true}).click()
   await click(desktop,'确认成品')
   await click(desktop,'生成图文包')
   const link=desktop.locator('a[href$="/download"]')

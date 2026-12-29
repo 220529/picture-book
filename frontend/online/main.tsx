@@ -75,7 +75,12 @@ function App(){
     {actor.mode!=='active'&&<Alert banner title={actor.mode==='paused'?'新任务和邀请已暂停':'当前只读，暂时无法编辑或生成'}/>}
     <LibraryApp account={<Profile actor={actor} clear={clear} preview={!!fillPreview}/>}
       settings={refresh=><Settings actor={actor} refresh={refresh} clear={clear} update={setActor}/>}
-      bookTools={(id,refresh)=><Suspense fallback={null}><BookTools actor={actor} id={id} refresh={refresh}/></Suspense>}/>
+      bookTools={(id,refresh)=>({
+        dialog:(action,close)=><Suspense fallback={<Spin fullscreen/>}>
+          <BookTools actor={actor} id={id} action={action} refresh={refresh} close={close}/>
+        </Suspense>,
+        offline:<Suspense fallback={<Spin/>}><BookTools actor={actor} id={id} action="offline" refresh={refresh}/></Suspense>
+      })}/>
   </Suspense>
   return <ConfigProvider componentDisabled={busy}>
     <main className="online-login">

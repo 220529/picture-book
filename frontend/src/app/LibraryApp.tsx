@@ -3,6 +3,7 @@ import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {designing} from '../features/bookTasks'
 import {Tasks,inProgress} from '../features/Tasks'
+import type {BookTools} from '../features/BookDetail'
 
 import {discover} from '../shared/catalog'
 import {api,reason,type Home} from '../api'
@@ -40,7 +41,7 @@ class PageBoundary extends Component<{children:ReactNode},{failed:boolean}>{
 type Extensions={
   account?:ReactNode
   settings?:(refresh:()=>void)=>ReactNode
-  bookTools?:(id:string,refresh:()=>void)=>ReactNode
+  bookTools?:(id:string,refresh:()=>void)=>BookTools
 }
 export function LibraryApp({settings,bookTools,account}:Extensions={}){
   const mobile=useSyncExternalStore(subscribeLayout,()=>narrow.matches)

@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {Alert,App,Button,Checkbox,Collapse,ConfigProvider,Input,Modal,Popover,Progress,Segmented,Select,Space} from 'antd'
 import {DownloadOutlined} from '@ant-design/icons'
 import {api,reason,type Book,type Detail} from '../api'
@@ -16,16 +16,19 @@ import {layouts} from '../shared/artPreferences'
 
 const changed=(book:Book)=>JSON.stringify([book.title,book.layout,book.format,...book.pages.map(p=>[p.num,p.text,p.image])])
 const sheetId=(s:Sheet)=>s.cover?-1:s.front?-2:s.extra!==undefined?-3-s.extra:s.index
-export function StoryExport({book,disabled,size}:{book:Book;disabled:boolean;size?:string}){
+export function StoryExport({book,disabled,size,offline}:{book:Book;disabled:boolean;size?:string;offline?:ReactNode}){
   const [snapshot,select]=useState<Book>()
   return <>
     <Button icon={<DownloadOutlined/>} disabled={disabled} onClick={()=>select(book)}>导出绘本</Button>
-    {snapshot&&<ExportModal book={snapshot} disabled={disabled} initial={snapshot.format??formatFromSize(size)??formats.screen}
+    {snapshot&&<ExportModal book={snapshot} offline={offline} disabled={disabled} initial={snapshot.format??formatFromSize(size)??formats.screen}
       close={()=>select(undefined)}/>}
   </>
 }
 
-function ExportModal({book,disabled,initial,close}:{book:Book;disabled:boolean;initial:BookFormat;close:()=>void}){
+function ExportModal({book,disabled,initial,close,offline}:{book:Book;disabled:boolean;initial:BookFormat;close:()=>void;offline?:ReactNode}){
+  const [tab,setTab]=useState<'layout'|'offline'>('layout')
+  const [opened,visit]=useState(false)
+  const packing=tab==='offline'
   const {message}=App.useApp()
   const [choices,remember]=useState({...formats,[initial.kind]:initial})
   const [typography,setTypography]=useTypography('output')
@@ -135,7 +138,7 @@ function ExportModal({book,disabled,initial,close}:{book:Book;disabled:boolean;i
   }
   return <Modal open width={940} title={'导出绘本 · '+book.title} onCancel={()=>busy?abort.current?.abort():close()} className="export-modal"
     closable={!busy} mask={{closable:false}} keyboard={!busy} cancelText={busy?"停止导出":"关闭"}
-    footer={buttons=><>
+    footer={packing?null:buttons=><>
       {busy&&<Progress percent={Math.floor(step*100/count)}/>}
       {(problem||error)&&<Alert type="error" showIcon title={problem||error}/>}
       {notice&&<Alert type="warning" showIcon title={notice}/>}
@@ -143,7 +146,11 @@ function ExportModal({book,disabled,initial,close}:{book:Book;disabled:boolean;i
     </>}
     okText="下载 ZIP" confirmLoading={busy} okButtonProps={{disabled:disabled||video&&encoding===undefined||!!problem||!info||!art&&!layout.title.trim()}} onOk={save}>
     <ConfigProvider componentDisabled={busy}>
-      <div className="story-export">
+      {offline&&<Segmented<'layout'|'offline'> aria-label="导出方式" className="export-tabs" value={tab}
+        options={[{value:'layout',label:'排版导出'},{value:'offline',label:'离线包'}]}
+        onChange={next=>{setTab(next);if(next==='offline')visit(true)}}/>}
+      {opened&&<div hidden={!packing}>{offline}</div>}
+      <div className="story-export" hidden={packing}>
         <div className="export-preview">
           <div className="sheet-preview">
             <div style={{position:'relative',lineHeight:0}}>

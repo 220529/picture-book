@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {Alert,App,Button,Card,Progress,Space,Spin,Tag,Checkbox,Popover,Descriptions,Modal,Typography,Dropdown} from 'antd'
-import {DownOutlined,InfoCircleOutlined,SettingOutlined,PauseCircleOutlined,PictureOutlined,RedoOutlined} from '@ant-design/icons'
+import {DownOutlined,InfoCircleOutlined,SettingOutlined,PauseCircleOutlined,PictureOutlined,RedoOutlined,FormOutlined,CopyOutlined,BookOutlined} from '@ant-design/icons'
 import {api,reason,isOnline,imageUrl,type Home,type Detail,type Drawing,type Page,type ImageInfo} from '../api'
 import {ReadButton} from './ReadButton'
 import {Pages,PromptInfo} from '../shared/Pages'
@@ -55,7 +55,11 @@ function Info({info,url}:{info:ImageInfo;url:string}){
   </Popover>
 }
 
-export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:()=>void;tools?:React.ReactNode}){
+export type BookAction='edit'|'sample'|'copy'
+export type BookTools={dialog:(action:BookAction,close:()=>void)=>React.ReactNode;offline:React.ReactNode}
+
+export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:()=>void;tools?:BookTools}){
+  const [action,openTool]=useState<BookAction>()
   const {message,modal}=App.useApp()
   const [detail,setDetail]=useState<Detail>()
   const [drawing,setDrawing]=useState<Drawing>()
@@ -157,9 +161,9 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
     }
   }
   return <>
-    <div className="row heading"><div><h1>{book.title}</h1><p><PurposeTag format={book.format} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size}/> {book.style.split('，')[0]} · {data.audiences[book.audience]} · {book.format?.spread&&book.pages.length*2+' 页正文 · '}{draft?'草稿 · '+book.pages.length+' 幅待绘制':ready+' / '+book.pages.length+(book.format?.spread?' 幅跨页':' 页')+'已配图'} · {new Date(book.created).toLocaleDateString('zh-CN')}</p></div>
+    <div className="row heading book-heading"><div><h1>{book.title}</h1><p><PurposeTag format={book.format} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size}/> {book.style.split('，')[0]} · {data.audiences[book.audience]} · {book.format?.spread&&book.pages.length*2+' 页正文 · '}{draft?'草稿 · '+book.pages.length+' 幅待绘制':ready+' / '+book.pages.length+(book.format?.spread?' 幅跨页':' 页')+'已配图'}<span className="book-created"> · {new Date(book.created).toLocaleDateString('zh-CN')}</span></p></div>
       <Space wrap>
-        {!left&&<StoryExport book={book} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
+        {!left&&<StoryExport book={book} offline={tools?.offline} size={detail.imageDetails.find(p=>p.num===1)?.size??drawing.size} disabled={busy||!!progress||needsRestart||!!reviews.size}/>}
         {ready>0&&!isOnline()&&<IllustrationReview key={id} book={book} providers={data.textProviders} disabled={!!progress||busy||needsRestart||!!designActive}
           edit={(page,suggestion)=>edit({...page,suggestion})}/>}
         <ReadButton id={id} storyId={data.shelf.find(b=>b.id===id)?.storyId??id} primary={!left} label={left?'预览绘本':'开始阅读'}/>
@@ -173,6 +177,12 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
           edit={settings.scenes} change={scenes=>configure({...settings,scenes})} disabled={busy||needsRestart}/>
       </Modal>}
       <Editions data={data} detail={detail} busy={busy} refresh={refresh} useScenes={useScenes}
+        extra={tools?[
+          {key:'edit-pages',label:'编辑分镜',icon:<FormOutlined aria-hidden="true"/>,disabled:!!reviews.size,onClick:()=>openTool('edit')},
+          {key:'copy-art',label:'复制插画',icon:<CopyOutlined aria-hidden="true"/>,disabled:!ready,onClick:()=>openTool('copy')},
+          {key:'sample',label:'样品设置',icon:<BookOutlined aria-hidden="true"/>,disabled:!!left||!!reviews.size,onClick:()=>openTool('sample')},
+          {type:'divider'}
+        ]:undefined}
         controls={!progress&&<>
           <Button icon={<SettingOutlined/>} disabled={busy||needsRestart} onClick={()=>configure({drawing,reference:useRefImage})}>绘图设置</Button>
           {!!retryPages.length&&<Button type="primary" icon={failed?<RedoOutlined/>:<PictureOutlined/>} loading={busy} disabled={disabled} onClick={()=>run('draw')}>{label}</Button>}
@@ -242,6 +252,7 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
         await api('edit',{id,page:num,text,prompt,before:editing})
         reload(i=>i+1)
       }}/>}
-    {tools??<p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>}
+    {action&&tools?.dialog(action,()=>openTool(undefined))}
+    {!tools&&<p className="hint">原文和插图保存在 data/library/books/{detail.folder}/。打开其中的 index.html 即可离线阅读。</p>}
   </>
 }
