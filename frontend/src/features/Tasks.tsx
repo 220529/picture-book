@@ -138,9 +138,10 @@ export function Tasks({data,refresh}:Props){
     }catch(e){message.error(reason(e))}finally{setRetrying(false);refresh()}
   }
   return <>
-    <Badge count={needsAction} offset={[-2,2]}><Button className="task-link" aria-label="创作任务" onClick={()=>{show(true);refresh()}}
+    <Badge className="task-badge" count={needsAction} offset={[-5,6]}><Button type="text" className="task-link" aria-label="创作任务"
+      title={['创作任务',...info].join(' · ')} onClick={()=>{show(true);refresh()}}
       icon={jobs.length||tests.length||activeDesigns.length||manuscripts.some(inProgress)?<LoadingOutlined/>:<BellOutlined/>}>
-      {[needsAction?'待办':'创作任务',...info].join(' · ')}
+      <span className="task-label">创作任务{!!info.length&&<span>{info.join(' · ')}</span>}</span>
     </Button></Badge>
     <Drawer className="task-drawer" open={open} title="创作任务" onClose={close} size={480} extra={<Button type="primary" href="#new" onClick={close}>另做一本</Button>}>
       {!!manuscripts.length&&<><h2>书稿</h2><ManuscriptRows data={data} refresh={refresh} close={close}/></>}

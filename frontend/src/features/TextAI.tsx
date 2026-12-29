@@ -192,9 +192,11 @@ export function TextAI({data}:{data:Home}){
                 onChange={v=>{saveAge(v);setAge(v)}}/>
             </Space>
             {!!groups.length&&<div className="chat-model">
-              {available&&<span className="hint">{group?.name} · {choice.textModel}</span>}
+              {available&&<span className="hint">{group?.name}{!isOnline()&&' · '+choice.textModel}</span>}
               {available&&<Button type="text" size="small" icon={<SettingOutlined/>} aria-expanded={showSettings}
-                onClick={()=>setSettings(!settings)}>{showSettings?'收起设置':'模型设置'}</Button>}
+                aria-label={showSettings?'收起设置':'模型设置'} onClick={()=>setSettings(!settings)}>
+                <span className="model-caption">{showSettings?'收起设置':'模型设置'}</span>
+              </Button>}
             </div>}
           </div>
           {showSettings&&<TextControls data={data} value={choice} onChange={changeChoice}/>}
@@ -248,12 +250,12 @@ export function TextAI({data}:{data:Home}){
             <span className="hint">{unsaved.length?'回复未保存':isOnline()?'对话仅本人可见':active?'已保存到本机':'对话历史保存在本机'}</span>}
             <Button type="primary" icon={<SendOutlined/>} title="Ctrl / ⌘ + Enter" onClick={()=>send()} loading={busy}
               disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></div>
-          <div className="row chat-search-setting">
+          {(canSearch||!isOnline())&&<div className="row chat-search-setting">
             <Checkbox checked={canSearch&&searchOriginal} disabled={blocked||!canSearch}
               onChange={event=>setSearchOriginal(event.target.checked)}>允许联网查找</Checkbox>
             <span className="hint">{sourceIndex!==undefined?'只改你选中的这一版':!canSearch?'当前服务不支持联网，AI 会根据已有知识回答':!searchOriginal?
               '已关闭联网，AI 会根据已有知识回答':'按需搜索网页，可能产生额外费用'}</span>
-          </div>
+          </div>}
         </div>}
     </Card>
     {drawer&&<HistoryDrawer current={history} onSelect={open} onCurrentRemoved={forgetCurrent} onRemoved={removed} close={()=>setDrawer(false)}/>}

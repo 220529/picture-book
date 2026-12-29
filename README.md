@@ -2,7 +2,9 @@
 
 给家长和孩子一起写故事、画绘本、翻书共读。书架、找故事、制作绘本、阅读、导出和主题沿用 `master` 的界面。当前分支默认启动带账号的 NestJS 服务，已在本机演练，尚未部署。
 
-**在这台 Mac 上看效果**　双击 [预览绘本.command](预览绘本.command)，等 Chrome 打开书架。点《山坡上的蓝花》开始阅读，或打开《秋天的口袋》试画。本次体验免输密码，使用临时书库、模拟写作和绘图，不碰私人书库。**关闭体验窗口后清空临时作品。**
+**在这台 Mac 上看效果**　双击 [预览绘本.command](预览绘本.command)，Chrome 会填好临时账号和密码，点「登录」进入书架。打开《山坡上的蓝花》试读，或打开《秋天的口袋》试画。预览使用模拟模型和临时书库，**关闭体验窗口后清空临时作品**。
+
+电脑点左下角的账号，手机点右上角的头像，可查看账号名、角色和登录设备，或退出登录。「创作任务」在电脑侧栏和手机顶部的铃铛里。
 
 [一页部署方案](线上版部署方案.md) · [实施进度](线上版实施任务清单.md) · [验证记录](上线验证清单.md) · [工程设计](design/online/README.md) · [部署与回退](backend/ops/执行步骤.md)
 
@@ -170,7 +172,7 @@ AI 在一次分镜请求中先列出故事线，随后安排共读文字和插�
 
 [backend](backend/) 是默认服务。[Nest CLI](backend/nest-cli.json) 构建 API、Worker 和运维入口。[模块注册](backend/src/api/app.module.ts)装配会话、账号、书库和任务，API 同源提供网页和鉴权图片。前端由[同一个应用](frontend/src/app/LibraryApp.tsx)渲染，[接口适配](frontend/online/transport.ts)处理账号、作品、任务与进度。本机 PostgreSQL 18 开发库可保留，回归测试每次使用临时库。
 
-`pnpm start` 构建并启动开发库、API 和 Worker。开发调试可用 `pnpm dev:backend` 和 `pnpm dev:worker` 分别启动进程。开发服务只监听回环地址。使用 `PB_PREVIEW_CHECK=1 ./预览绘本.command` 可无界面检查预览、翻页和制作入口。
+`pnpm start` 构建并启动开发库、API 和 Worker。开发调试可用 `pnpm dev:backend` 和 `pnpm dev:worker` 分别启动进程。开发服务只监听回环地址。使用 `PB_PREVIEW_CHECK=1 ./预览绘本.command` 可无界面检查预览登录、账号与设备、退出重登、翻页和制作入口。
 
 线上版的回归入口都在项目根目录执行。安装锁定依赖后使用本机 Docker 和已下载的 `postgres:18-alpine`。浏览器脚本默认使用本机 Chrome。
 

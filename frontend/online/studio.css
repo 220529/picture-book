@@ -1,8 +1,30 @@
-.online-login{width:min(400px,92vw);margin:10vh auto;background:var(--paper);border:1px solid var(--border);border-radius:16px;padding:32px}
+.online-login{width:min(420px,92vw);margin:clamp(16px,10dvh,110px) auto;background:var(--paper);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+.login-heading{background:#fff0d2 url(/story-hill.svg) right center/auto 100% no-repeat;padding:20px clamp(18px,4vw,28px);color:#31382e}
+.login-heading h1{font-size:23px;margin-top:6px}
 .online-login form,.online-login label{display:grid;gap:16px}
+.online-login form{padding:22px clamp(16px,4vw,28px) 18px}
+.preview-tip{line-height:1.65;color:var(--primary);font-size:14px}
 .online-login label{gap:6px}
 .online-login .actions{display:flex;justify-content:space-between}
-.online-login img{margin-bottom:12px}
+.online-login .ant-btn-link{padding-inline:0}
+.profile-trigger.ant-btn{margin:auto 8px 0;padding:8px;height:auto;justify-content:flex-start;gap:9px}
+.profile-avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;color:var(--primary);background:var(--tint);border-radius:50%;font-size:18px}
+.profile-caption{display:grid;min-width:0;gap:2px;text-align:left}
+.profile-caption b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.profile-caption>span{font-size:12px;color:var(--muted)}
+.profile-arrow{font-size:11px;color:var(--muted);margin-left:auto}
+:is(.ant-layout-sider-collapsed,.mobile) .profile-trigger.ant-btn{justify-content:center;padding:4px}
+:is(.ant-layout-sider-collapsed,.mobile) :is(.profile-caption,.profile-arrow){display:none}
+.mobile .profile-trigger.ant-btn{margin:0}
+.mobile .profile-avatar{width:30px;height:30px;font-size:17px}
+.profile-summary{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.profile-summary .profile-avatar{width:48px;height:48px;font-size:24px}
+.profile-summary>div{min-width:0}
+.profile-summary .hint{margin:0}
+@media(max-width:374px){
+  .login-heading{background-size:auto 94px;background-position:right bottom}
+}
+.profile-drawer .online-account .panel{padding:12px}
 .online-account{margin:16px 0;display:grid;gap:14px;overflow-wrap:anywhere}
 .online-account .panel{background:var(--paper);border:1px solid var(--border);padding:16px;border-radius:12px;display:grid;gap:12px;min-width:0}
 .online-account .toolbar,.online-account .actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}

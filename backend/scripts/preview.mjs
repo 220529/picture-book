@@ -71,14 +71,30 @@ try{
   if(!ready.pages.every(p=>p.reading_id))throw Error('样书尚未完成')
   await call(path+'/confirm',{revision:ready.revision,assets:ready.pages.map(p=>p.reading_id)})
   await call('logout',{})
+  // 只在本次预览窗口代填随机凭据，登录、退出和再次登录都走正常接口。
+  await page.exposeBinding('fillPreviewLogin',async({frame})=>{
+    if(frame!==page.mainFrame()||new URL(frame.url()).origin!==app.origin)return
+    await frame.locator('input[name=login]').fill(login)
+    await frame.locator('input[autocomplete=current-password]').fill(password)
+  })
   await page.goto(app.origin)
-  await page.locator('input[name=login]').fill(login)
-  await page.locator('input[name=password]').fill(password)
-  await page.locator('button[type=submit]').click()
-  await page.getByRole('heading',{name:'今天，读个故事吧'}).waitFor()
-  const card=page.locator('.book-card').filter({hasText:title})
-  await card.getByRole('button',{name:/开始阅读/}).waitFor()
+  async function signIn(){
+    await page.getByRole('heading',{name:'登录绘本馆'}).waitFor()
+    await page.waitForFunction(()=>document.querySelector('input[name=password]')?.value.length>0)
+    if(checking){
+      await page.locator('button[type=submit]').click()
+      await page.getByRole('heading',{name:'今天，读个故事吧'}).waitFor()
+    }
+  }
+  await signIn()
   if(checking){
+    const profile=page.getByRole('button',{name:'我的账号，'+login})
+    await profile.click()
+    const drawer=page.locator('.profile-drawer')
+    await drawer.getByText(/当前设备/).waitFor()
+    await drawer.getByRole('button',{name:'退出登录'}).click()
+    await signIn()
+    const card=page.locator('.book-card').filter({hasText:title})
     await card.getByRole('button',{name:/开始阅读/}).click()
     await page.waitForFunction(()=>document.querySelector('.reader-panel img[alt="第 1 页插画"]')?.naturalWidth>0)
     await page.locator('.reader-panel:focus').waitFor()
@@ -93,7 +109,7 @@ try{
     if(await page.getByLabel('书名',{exact:true}).inputValue()!=='小兔的月亮')throw Error('示例未填入')
     stop()
   }else await page.bringToFront()
-  console.log('绘本已打开。关闭体验窗口后，临时书库会清空。')
+  console.log('体验账号已填好，点登录进入书架。关闭体验窗口后，临时书库会清空。')
   while(running)if(!await step())await sleep(350)
 }finally{
   await browser?.close()

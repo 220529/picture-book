@@ -22,7 +22,7 @@ if ! docker --context "$(docker context show)" info >/dev/null 2>&1; then
     sleep 1
   done
 fi
-echo '正在准备绘本，稍后自动打开。关闭预览后，临时书库会清空。'
+echo '正在准备绘本，稍后在新窗口点「登录」即可。关闭预览后，临时书库会清空。'
 pnpm --silent run preview >/dev/null || {
   echo '预览未能启动，请检查 Docker 和 Chrome。'
   exit 1

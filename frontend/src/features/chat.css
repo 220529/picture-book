@@ -1,7 +1,12 @@
-.writing-room{max-width:1020px;margin:auto}
+.shell .ant-layout-content:has(>.writing-room){display:flex;flex-direction:column;padding-bottom:14px}
+.writing-room,.conversation,.conversation>.ant-card-body{display:flex;flex-direction:column;flex:1 0 auto;min-width:0}
 .conversation{overflow:hidden}
-.conversation .ant-card-body{padding:0}
-.chat-toolbar{padding:12px 22px;border-bottom:1px solid var(--border)}
+.conversation>.ant-card-body{padding:0}
+.writing-room>.heading p{margin-top:2px}
+@media(min-width:1021px){
+  .writing-room>.heading>div:first-child{display:flex;align-items:baseline;gap:14px}
+}
+.chat-toolbar{padding:10px 18px;border-bottom:1px solid var(--border)}
 .chat-toolbar .ant-select{min-width:106px}
 .chat-toolbar .text-settings{margin-top:12px;row-gap:10px}
 .chat-toolbar .field{margin:0}
@@ -9,9 +14,10 @@
 .chat-model .hint{margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:13px}
 .chat-session{border-right:1px solid var(--line);padding-right:10px;margin-right:4px}
 .chat-session .hint,.composer .hint{margin:0;font-size:13px}
-.chat-feed{display:flex;flex-direction:column;gap:22px;height:clamp(320px,calc(100dvh - 422px),800px);overflow:auto;padding:24px clamp(18px,4vw,48px)}
+/* 消息在中间滚动，输入框随内容增高，短屏和展开设置时仍可滚动整页。 */
+.chat-feed{display:flex;flex-direction:column;gap:22px;flex:1 0 180px;contain:size;overflow:auto;padding:18px clamp(16px,2.3vw,36px)}
 .chat-feed>*{flex-shrink:0}
-.chat-intro{margin:auto;text-align:center;padding-block:14px}
+.chat-intro{margin:auto;text-align:center}
 .chat-intro img{width:70px;margin-bottom:10px}
 .chat-intro .ant-space{margin-top:20px;justify-content:center}
 .chat-intro .ant-btn{border-radius:24px}
@@ -24,7 +30,7 @@
 .chat-turn.user{align-self:flex-end;max-width:85%;background:var(--tint);padding:12px 18px;border-radius:18px 18px 3px 18px}
 .manuscript-reply{background:#fffaf0;border:1px solid #f1e3c4;border-radius:16px;padding:0 clamp(16px,3vw,28px) 18px;width:min(100%,56em);max-width:100%}
 .manuscript-reply h2{margin:4px 0 10px;font-family:"Songti SC",serif}
-.story-meta{position:sticky;top:-24px;background:#fffaf0;padding:12px 0 8px;z-index:1}
+.story-meta{position:sticky;top:-18px;background:#fffaf0;padding:12px 0 8px;z-index:1}
 .story-meta .ant-btn{color:var(--primary)}
 .story-length{font-size:14px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
 .story-body,.manuscript-reply .story-body{white-space:pre-wrap;font:17px/1.65 "Songti SC","STSong",serif}
@@ -42,7 +48,7 @@
 .story-sheet .story-body{font-size:inherit;line-height:1.75}
 .story-reader.ant-modal .ant-modal-footer{margin:0;padding:12px;border-top:1px solid var(--border);text-align:center}
 .conversation .ant-alert{margin:12px 20px 18px}
-.composer{margin:10px 22px 22px;border:1px solid var(--line);border-radius:18px;padding:10px 14px 12px;box-shadow:0 4px 15px #2e564409}
+.composer{margin:6px 16px 16px;border:1px solid var(--line);border-radius:18px;padding:10px 14px 12px;box-shadow:0 4px 15px #2e564409}
 .composer:focus-within{border-color:var(--hover);box-shadow:0 0 0 3px var(--tint)}
 .composer textarea.ant-input{font-size:16px;padding:3px 2px}
 .composer .row{margin-top:6px}
@@ -62,9 +68,8 @@
   .writing-room .heading p{display:none}
   .chat-session{padding-right:4px;margin:0}
   .chat-session .hint{display:none}
-  .chat-feed{height:clamp(280px,calc(100dvh - 490px),560px);padding:16px 14px}
-  .chat-feed:has(.chat-intro){height:auto;min-height:clamp(240px,calc(100dvh - 490px),440px)}
-  .chat-intro{padding-block:0}
+  .chat-feed{padding:16px 14px}
+  .shell .ant-layout-content:has(>.writing-room){padding-bottom:8px}
   .chat-turn{max-width:100%}
   .story-meta{top:-16px;gap:4px}
   .story-reader .ant-modal-header{padding:12px 48px 12px 16px}
@@ -74,4 +79,10 @@
   .chat-intro img{width:48px}
   .chat-intro .ant-space{margin-top:12px}
   .chat-intro .ant-btn{padding-inline:6px;font-size:13px}
+}
+@media(max-width:370px){
+  .chat-model .model-caption{display:none}
+  .chat-model .ant-btn{min-width:32px;height:32px}
+  .chat-intro .ant-space{gap:4px!important}
+  .chat-intro .ant-btn{padding-inline:3px}
 }

@@ -50,7 +50,11 @@ try{
     async function checkWidth(){
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'页面横向溢出 '+width)
     }
+    const profile=page.getByRole('button',{name:'我的账号，'+login})
+    const account=page.locator('.profile-drawer')
     async function signIn(){
+      await heading('登录绘本馆')
+      assert.equal(await page.locator('.preview-tip').count(),0)
       await page.locator('input[name=login]').fill(login)
       await page.locator('input[name=password]').fill(password)
       await page.locator('button[type=submit]').click()
@@ -72,7 +76,29 @@ try{
     }
     await nav('找故事')
     const chat=page.getByLabel('聊天内容')
+    await page.locator('.chat-intro').waitFor()
+    // 页面中任务和账号始终可用，对话区让出空间给输入框，不需要滚动整页才能发送。
+    const compact=width<500
+    await page.setViewportSize(compact?{width:320,height:640}:{width:1342,height:701})
+    await page.waitForFunction(()=>document.querySelector('.composer')?.getBoundingClientRect().bottom<=innerHeight)
+    await checkWidth()
+    if(compact){
+      const navHeight=await page.locator('.mobile').evaluate(el=>el.getBoundingClientRect().height)
+      assert(navHeight<80,'窄屏导航换行')
+    }else{
+      const box=await page.locator('.conversation').boundingBox()
+      assert(box.width>=1130&&box.y<100,'桌面对话区留白过大')
+      await page.getByRole('button',{name:'收起侧栏'}).click()
+    }
     await chat.fill('小鹿去划船')
+    await profile.click()
+    await account.getByText('已登录 · 管理员').waitFor()
+    await account.getByText(/当前设备/).first().waitFor()
+    await page.keyboard.press('Escape')
+    await account.waitFor({state:'hidden'})
+    if(!compact)await page.getByRole('button',{name:'展开侧栏'}).click()
+    await page.setViewportSize({width,height})
+    assert.equal(await chat.inputValue(),'小鹿去划船')
     await click('发送')
     await button('用这个故事制作绘本').first().waitFor()
     await page.reload()
@@ -97,9 +123,18 @@ try{
     await click('生成分镜')
     await page.getByText(/分镜已保存 · 2 页/).waitFor()
     await checkWidth()
-    await nav('设置')
-    await click('退出登录')
+    if(compact){
+      await profile.click()
+      await click('退出登录',account)
+    }else{
+      await nav('设置')
+      await click('退出登录')
+    }
     await signIn()
+    await page.getByRole('button',{name:'创作任务'}).click()
+    await page.locator('.task-drawer .task-entry').filter({hasText:title}).first().waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.task-drawer').waitFor({state:'hidden'})
     await page.locator('.task-entry').filter({hasText:title}).locator('a[href^="#new/"]').first().click()
     await click('试画本页')
     await click('采用为本页插画')

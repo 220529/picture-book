@@ -1,4 +1,4 @@
-import {Component,lazy,Suspense,useEffect,useState,type ReactNode} from 'react'
+import {Component,lazy,Suspense,useEffect,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {designing} from '../features/bookTasks'
@@ -20,6 +20,11 @@ const menu=[
   {key:'settings',label:'设置',icon:<SettingOutlined/>}
 ]
 const route=()=>location.hash.slice(1)||'shelf'
+const narrow=window.matchMedia('(max-width:790px)')
+function subscribeLayout(update:()=>void){
+  narrow.addEventListener('change',update)
+  return ()=>narrow.removeEventListener('change',update)
+}
 
 // 旧标签页在服务更新后可能取不到原来的分包。只替换出错的页面，保留导航和任务入口。
 class PageBoundary extends Component<{children:ReactNode},{failed:boolean}>{
@@ -33,10 +38,12 @@ class PageBoundary extends Component<{children:ReactNode},{failed:boolean}>{
   }
 }
 type Extensions={
+  account?:ReactNode
   settings?:(refresh:()=>void)=>ReactNode
   bookTools?:(id:string,refresh:()=>void)=>ReactNode
 }
-export function LibraryApp({settings,bookTools}:Extensions={}){
+export function LibraryApp({settings,bookTools,account}:Extensions={}){
+  const mobile=useSyncExternalStore(subscribeLayout,()=>narrow.matches)
   const [path,setPath]=useState(route)
   const [home,setHome]=useState<Home>()
   const [error,setError]=useState('')
@@ -70,21 +77,20 @@ export function LibraryApp({settings,bookTools}:Extensions={}){
   },[path,version,name])
   function reload(){refresh(n=>n+1)}
   const fold=collapsed?'展开侧栏':'收起侧栏'
-  const navigation=(mobile=false)=><Menu mode={mobile?'horizontal':'inline'} inlineIndent={16} selectedKeys={[section.key]}
-    items={menu} onClick={({key})=>{location.hash=key}} disabledOverflow={mobile}/>
+  const bar=<>
+    <a className="brand" href="#shelf" aria-label="返回我的书架"><img src="/logo.svg" alt=""/></a>
+    <Menu mode={mobile?'horizontal':'inline'} inlineIndent={16} selectedKeys={[section.key]}
+      items={menu} onClick={({key})=>{location.hash=key}} disabledOverflow={mobile}/>
+    {home&&<Tasks data={home} refresh={reload}/>}
+    {account}
+    {!mobile&&<Button type="text" className="fold" aria-label={fold} title={fold} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>}
+      onClick={()=>{localStorage.setItem('fold',collapsed?'0':'1');setCollapsed(!collapsed)}}>{!collapsed&&fold}</Button>}
+  </>
   return <Layout className="shell">
-    <Layout.Sider width={168} collapsed={collapsed} collapsedWidth={64} theme="light">
-      <a className="brand" href="#shelf" aria-label="返回我的书架"><img src="/logo.svg" alt=""/></a>
-      {navigation()}
-      <Button type="text" className="fold" aria-label={fold} title={fold} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>}
-        onClick={()=>{localStorage.setItem('fold',collapsed?'0':'1');setCollapsed(!collapsed)}}>{!collapsed&&fold}</Button>
-    </Layout.Sider>
+    {!mobile&&<Layout.Sider width={154} collapsed={collapsed} collapsedWidth={64} theme="light">{bar}</Layout.Sider>}
     <Layout.Content>
-      <div className="mobile"><img src="/logo.svg" alt="小小绘本馆"/>{navigation(true)}</div>
-      {home&&<div className="top row">
-        {reading&&<Breadcrumb items={[{title:'我的书架',href:'#shelf'},{title:'绘本详情'}]}/>}
-        <Tasks data={home} refresh={reload}/>
-      </div>}
+      {mobile&&<nav className="mobile" aria-label="主导航">{bar}</nav>}
+      {reading&&<Breadcrumb className="book-path" items={[{title:'我的书架',href:'#shelf'},{title:'绘本详情'}]}/>}
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
       <PageBoundary key={name==='new'?name:path}>
         <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload} tools={bookTools?.(id,reload)}/>:

@@ -6,9 +6,9 @@ type Device={id:string;current:boolean;active_at:string;issued_at:string}
 type Invite={id:string;expires_at:string}
 type Status={last_success?:string;last_copy?:string;latest?:{result:string;started:string;works:number;images:number}}
 type Event={login:string;action:string;occurred_at:string}
-type Props={actor:Actor;run:Run;clear:()=>void;admin:boolean}
+type Props={actor:Actor;run:Run;clear:()=>void;admin:boolean;expanded?:boolean}
 
-export function Account({actor,run,clear,admin}:Props){
+export function Account({actor,run,clear,admin,expanded}:Props){
   const [status,setStatus]=useState<Status>()
   const [devices,setDevices]=useState<Device[]>([])
   const [code,setCode]=useState('')
@@ -27,7 +27,7 @@ export function Account({actor,run,clear,admin}:Props){
     if(result.signedOut)clear()
     else await update()
   })
-  return <details className="panel meter" onToggle={e=>{
+  return <details className="panel meter" open={expanded} onToggle={e=>{
     setCode('')
     if(e.currentTarget.open)run(update)
   }}>

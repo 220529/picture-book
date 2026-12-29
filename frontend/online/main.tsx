@@ -2,10 +2,13 @@ import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Alert,Button,ConfigProvider,Input,Spin} from 'antd'
 import {Root} from '../src/app/Root'
+import {Profile} from './Profile'
 import {request,RequestError,type Actor} from './api'
 import type {Row} from './library'
 import './studio.css'
 
+// 仅本机预览窗口有代填功能，服务端始终校验账号密码。
+const fillPreview=(window as Window&{fillPreviewLogin?:()=>Promise<void>}).fillPreviewLogin
 // 请求和页面模块并行加载。登录失败时复用这次响应。
 const opening=request<{user:Actor;books:Row[]}>('studio').catch(error=>error as Error)
 const LibraryApp=lazy(()=>import('../src/app/LibraryApp').then(m=>({default:m.LibraryApp})))
@@ -64,15 +67,22 @@ function App(){
       window.removeEventListener('session-ended',clear)
     }
   },[])
+  useEffect(()=>{
+    if(!actor&&!loading&&mode==='login'&&fillPreview)void fillPreview().catch(()=>setNotice('请重新打开本机预览。'))
+  },[loading,actor,mode])
   if(loading)return <Spin className="loading"/>
   if(actor)return <Suspense fallback={<Spin className="loading"/>}>
     {actor.mode!=='active'&&<Alert banner title={actor.mode==='paused'?'新任务和邀请已暂停':'当前只读，暂时无法编辑或生成'}/>}
-    <LibraryApp settings={refresh=><Settings actor={actor} refresh={refresh} clear={clear} update={setActor}/>}
+    <LibraryApp account={<Profile actor={actor} clear={clear} preview={!!fillPreview}/>}
+      settings={refresh=><Settings actor={actor} refresh={refresh} clear={clear} update={setActor}/>}
       bookTools={(id,refresh)=><Suspense fallback={null}><BookTools actor={actor} id={id} refresh={refresh}/></Suspense>}/>
   </Suspense>
   return <ConfigProvider componentDisabled={busy}>
     <main className="online-login">
-      <img src="/logo.svg" width={56} alt="小小绘本馆"/>
+      <div className="login-heading">
+        <img src="/logo.svg" width={40} alt="小小绘本馆"/>
+        <h1>{mode==='login'?'登录绘本馆':mode==='activate'?'受邀加入':'找回账号'}</h1>
+      </div>
       <form key={mode} onSubmit={e=>{
         e.preventDefault()
         const login=Object.fromEntries(new FormData(e.currentTarget))
@@ -85,11 +95,11 @@ function App(){
         })
       }}>
         {notice&&<Alert type="error" title={notice}/>}
-        <h1>{mode==='login'?'登录绘本馆':mode==='activate'?'受邀加入':'找回账号'}</h1>
+        {fillPreview&&mode==='login'&&<div className="preview-tip">已填好体验账号和密码，直接点登录即可。<br/>关闭体验窗口后，临时书库会清空。</div>}
         {mode!=='login'&&<label>{mode==='activate'?'邀请码':'一次性找回码'}<Input.Password name="code" autoComplete="off" required minLength={43} maxLength={43}/></label>}
         {mode==='activate'&&<p>管理员可以查看本库作品，私人对话仅本人可见。</p>}
-        <label>账号<Input name="login" autoComplete="username" required maxLength={40} defaultValue={mode==='login'?'admin':''}/></label>
-        <label>{mode==='login'?'密码':'新密码（至少 12 位）'}<Input.Password name="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={12} maxLength={128} required/></label>
+        <label>账号<Input name="login" autoComplete="username" required maxLength={40} placeholder="请输入账号"/></label>
+        <label>{mode==='login'?'密码':'新密码（至少 12 位）'}<Input.Password name="password" autoComplete={mode==='login'?'current-password':'new-password'} placeholder={mode==='login'?'请输入密码':'请设置新密码'} minLength={12} maxLength={128} required/></label>
         <Button htmlType="submit" block type="primary" size="large">{mode==='login'?'登录':mode==='activate'?'激活账号':'重置密码'}</Button>
         <div className="actions">
           {mode!=='login'?<Button onClick={()=>setMode('login')}>返回登录</Button>:<>
