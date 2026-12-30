@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react'
-import {Button,Popover,Spin} from 'antd'
+import {Alert,Button,Popover,Spin} from 'antd'
 import {InfoCircleOutlined} from '@ant-design/icons'
 import {api,isOnline,reason,type EditionInfo,type Entry,type Job} from '../api'
 import {formatDuration} from '../shared/elapsed'
@@ -21,7 +21,7 @@ function Details({book,job,provider}:Props){
     }).catch(e=>{if(!stale)setError(reason(e))})
     return ()=>{stale=true}
   },[book.id,book.lastDrawn,book.taskState,book.ready,job?.done,requests])
-  if(error)return <p role="alert">{error}</p>
+  if(error)return <Alert type="error" showIcon title={error}/>
   if(!info)return <Spin size="small"/>
   const duration=info.duration==null?'—':info.active&&job?
     <ElapsedTime started={info.since}/>:formatDuration(info.duration/1000,1)

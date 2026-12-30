@@ -156,7 +156,7 @@ function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}
     onChange={key=>seeOriginal(key==='raw')} options={[{label:'成品示意',value:'final'},{label:'无字插画',value:'raw'}]}/>
   const demo=(item:Option)=>purpose?<PurposeDemo item={item} original={original}/>:<Demo item={item}/>
   const isSelected=chosen.key===selected
-  function confirm(){
+  function applySelection(){
     if(preferences&&JSON.stringify(pin)!==JSON.stringify(initialPin)&&!setPin(kind,pin))message.warning('浏览器无法保存偏好，已应用到本书。')
     apply(chosen.key)
     close()
@@ -178,7 +178,7 @@ function Gallery({kind,title,options,value,apply,preferences,close,changeFormat}
       </div>}
       <div className="art-buttons">
         <Button onClick={close}>取消</Button>
-        <Button type="primary" onClick={confirm} disabled={chosen.disabled||!isSelected||invalid}>{isSelected?'应用'+chosen.name:'请选择使用场景'}</Button>
+        <Button type="primary" onClick={applySelection} disabled={chosen.disabled||!isSelected||invalid}>{isSelected?'应用'+chosen.name:'请选择使用场景'}</Button>
       </div>
     </div>}>
     {purpose&&<div className="row purpose-header">

@@ -1,5 +1,5 @@
 import {Component,lazy,Suspense,useEffect,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {Alert,Breadcrumb,Button,Layout,Menu,Spin} from 'antd'
+import {App,Alert,Breadcrumb,Button,Layout,Menu,Spin,Tooltip} from 'antd'
 import {BookOutlined,CommentOutlined,FormOutlined,MenuFoldOutlined,MenuUnfoldOutlined,SettingOutlined} from '@ant-design/icons'
 import {designing} from '../features/bookTasks'
 import {Tasks,inProgress} from '../features/Tasks'
@@ -46,6 +46,12 @@ type Extensions={
 export function LibraryApp({settings,bookTools,account}:Extensions={}){
   const mobile=useSyncExternalStore(subscribeLayout,()=>narrow.matches)
   const [path,setPath]=useState(route)
+  const {message}=App.useApp()
+  useEffect(()=>{
+    const warn=()=>message.warning('偏好设置未能同步，请检查连接后重新设置。')
+    window.addEventListener('preference-error',warn)
+    return ()=>window.removeEventListener('preference-error',warn)
+  },[message])
   const [home,setHome]=useState<Home>()
   const [error,setError]=useState('')
   const [version,refresh]=useState(0)
@@ -84,8 +90,8 @@ export function LibraryApp({settings,bookTools,account}:Extensions={}){
       items={menu} onClick={({key})=>{location.hash=key}} disabledOverflow={mobile}/>
     {home&&<Tasks data={home} refresh={reload}/>}
     {account}
-    {!mobile&&<Button type="text" className="fold" aria-label={fold} title={fold} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>}
-      onClick={()=>{localStorage.setItem('fold',collapsed?'0':'1');setCollapsed(!collapsed)}}>{!collapsed&&fold}</Button>}
+    {!mobile&&<Tooltip title={fold}><Button type="text" className="fold" aria-label={fold} icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>}
+      onClick={()=>{localStorage.setItem('fold',collapsed?'0':'1');setCollapsed(!collapsed)}}>{!collapsed&&fold}</Button></Tooltip>}
   </>
   return <Layout className="shell">
     {!mobile&&<Layout.Sider width={154} collapsed={collapsed} collapsedWidth={64} theme="light">{bar}</Layout.Sider>}
@@ -95,7 +101,7 @@ export function LibraryApp({settings,bookTools,account}:Extensions={}){
       {error&&<Alert type="error" title={error} action={<Button onClick={reload}>刷新</Button>}/>}
       <PageBoundary key={name==='new'?name:path}>
         <Suspense fallback={<Spin/>}>{home?reading?<BookDetail key={id} data={home} id={id} refresh={reload} tools={bookTools?.(id,reload)}/>:
-          name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload}/>:name==='settings'?settings?.(reload)??<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
+          name==='chat'?<TextAI data={home}/>:name==='new'?<CreateBook data={home} id={id} refresh={reload} history={id&&bookTools?close=>bookTools(id,reload).dialog('history',close):undefined}/>:name==='settings'?settings?.(reload)??<Services data={home} refresh={reload} kind={id==='text'?'text':'image'}/>:<Shelf data={home} refresh={reload}/>:
           !error&&<Spin className="loading"/>}</Suspense>
       </PageBoundary>
     </Layout.Content>

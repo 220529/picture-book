@@ -76,7 +76,7 @@ export function IllustrationReview({book,providers,disabled,edit}:Props){
           style={{width:'min(340px,72vw)'}} placeholder="选择支持看图的文本模型"
           options={groups.map(g=>({label:g.name+' · '+g.model,value:g.id}))}/>
       </Space>
-      <p className="hint">{group?'点击发送后，每页向 '+group.base+' 发送一次请求，包含本页和最多两页对照的缩略图、正文与提示词，可能计费。':'可直接放大对照。使用 AI 检查需选择支持看图的 Responses 或 Chat Completions 服务。'} 检查不会改书或重画。</p>
+      <Alert showIcon type={group?'warning':'info'} title={<>{group?'点击发送后，每页向 '+group.base+' 发送一次请求，包含本页和最多两页对照的缩略图、正文与提示词，可能计费。':'可直接放大对照。使用 AI 检查需选择支持看图的 Responses 或 Chat Completions 服务。'} 检查不会改书或重画。</>}/>
       {error&&<Alert type="error" title={error}/>}
       {valid.length>0&&<Space wrap size="small">
         <span>已检查 {valid.length} 页</span>

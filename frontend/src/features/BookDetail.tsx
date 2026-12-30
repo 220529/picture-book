@@ -55,7 +55,7 @@ function Info({info,url}:{info:ImageInfo;url:string}){
   </Popover>
 }
 
-export type BookAction='edit'|'sample'|'copy'
+export type BookAction='history'|'edit'|'sample'|'copy'
 export type BookTools={dialog:(action:BookAction,close:()=>void)=>React.ReactNode;offline:React.ReactNode}
 
 export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:()=>void;tools?:BookTools}){
@@ -143,7 +143,7 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
         if((reviewJob||batch)&&!await modal.confirm({title:batch?'重试 '+retryPages.length+' 幅插画？':'重新发送第 '+page+' 页？',
           content:<>
             {batch&&<p>补齐 {left} 幅缺图。{replace.length?'重画第 '+replace.join('、')+' 幅，成功后才替换原图。':''}每幅只请求一次，可能产生费用。</p>}
-            {(reviewJob||retryReviews)&&<p className="error">第 {batch?retryReviews?.map(r=>r.num).join('、'):page} 幅上次请求结果不明，重新发送可能重复计费。</p>}
+            {(reviewJob||retryReviews)&&<Alert showIcon type="warning" title={<>第 {batch?retryReviews?.map(r=>r.num).join('、'):page} 幅上次请求结果不明，重新发送可能重复计费。</>}/>}
           </>,
           okText:'确认重试',cancelText:'取消'}))return
       }
@@ -179,6 +179,7 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
       <Editions data={data} detail={detail} busy={busy} refresh={refresh} useScenes={useScenes}
         extra={tools?[
           {key:'edit-pages',label:'编辑分镜',icon:<FormOutlined aria-hidden="true"/>,disabled:!!reviews.size,onClick:()=>openTool('edit')},
+          {key:'history',label:'版本与生成记录',icon:<BookOutlined aria-hidden="true"/>,onClick:()=>openTool('history')},
           {key:'copy-art',label:'复制插画',icon:<CopyOutlined aria-hidden="true"/>,disabled:!ready,onClick:()=>openTool('copy')},
           {key:'sample',label:'样品设置',icon:<BookOutlined aria-hidden="true"/>,disabled:!!left||!!reviews.size,onClick:()=>openTool('sample')},
           {type:'divider'}
@@ -225,9 +226,9 @@ export function BookDetail({data,id,refresh,tools}:{data:Home;id:string;refresh:
         </div>
         <Typography.Paragraph className="story-text" ellipsis={draft?false:{rows:3,expandable:'collapsible',symbol:open=>open?'收起':'展开'}}>{p.text.trim()}</Typography.Paragraph>
         {transfer?<p><TransferStatus transfer={transfer}/></p>:review?<div>
-          <p className="error">待核对 · {review.error}</p>
+          <Alert showIcon type="warning" title={'待核对 · '+review.error}/>
           <p className="hint">{new Date(review.started).toLocaleString('zh-CN')} · {data.imageProviders.find(g=>g.id===review.provider)?.name??'原分组已删除'} · {review.model}</p>
-        </div>:p.error&&<p className="error">{p.error}</p>}
+        </div>:p.error&&<Alert showIcon type="error" title={p.error}/>}
         <Space wrap size={6} className="page-actions">
           <Button size="small" disabled={!!progress||busy||needsRestart||designActive} onClick={()=>edit(p)}>编辑本页</Button>
           {review&&p.image&&!isOnline()&&<Button size="small" disabled={busy||!!progress} onClick={()=>run('keep',p.num)}>保留原图</Button>}

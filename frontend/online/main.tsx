@@ -1,6 +1,7 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {Alert,Button,ConfigProvider,Input,Spin} from 'antd'
+import {useConfirmation} from './feedback'
+import {Alert,Button,ConfigProvider,Form,Input,Spin} from 'antd'
 import {Root} from '../src/app/Root'
 import {Profile} from './Profile'
 import {request,RequestError,type Actor} from './api'
@@ -24,6 +25,8 @@ function clear(){
   location.reload()
 }
 function App(){
+  const ask=useConfirmation()
+  const [recovered,setRecovered]=useState(false)
   const [mode,setMode]=useState<'login'|'activate'|'recover'>('login')
   const [actor,setActor]=useState<Actor>()
   const [notice,setNotice]=useState('')
@@ -48,10 +51,10 @@ function App(){
     const result=initial?await opening:await request<{user:Actor;books:Row[]}>('studio')
     if(result instanceof Error)throw result
     const {user,books}=result
-    if(sessionStorage.getItem('picture-book:owner')!==user.id)forgetDrafts()
-    sessionStorage.setItem('picture-book:owner',user.id)
+    if(sessionStorage.getItem('picture-book:owner')!==user.library+':'+user.id)forgetDrafts()
+    sessionStorage.setItem('picture-book:owner',user.library+':'+user.id)
     const {startLibrary}=await import('./transport')
-    startLibrary(user,books)
+    startLibrary(user,books,ask)
     setActor(user)
   }
   useEffect(()=>{
@@ -67,6 +70,7 @@ function App(){
       window.removeEventListener('session-ended',clear)
     }
   },[])
+  useEffect(()=>{setNotice('')},[mode])
   useEffect(()=>{
     if(!actor&&!loading&&mode==='login'&&fillPreview)void fillPreview().catch(()=>setNotice('请重新打开本机预览。'))
   },[loading,actor,mode])
@@ -88,30 +92,36 @@ function App(){
         <img src="/logo.svg" width={40} alt="小小绘本馆"/>
         <h1>{mode==='login'?'登录绘本馆':mode==='activate'?'受邀加入':'找回账号'}</h1>
       </div>
-      <form key={mode} onSubmit={e=>{
-        e.preventDefault()
-        const login=Object.fromEntries(new FormData(e.currentTarget))
+      <Form key={mode} noValidate layout="vertical" requiredMark={false} onFinish={login=>{
+        setRecovered(false)
         run(async()=>{
           await request(mode,undefined,'POST',login)
           if(mode==='recover'){
             setMode('login')
-            setNotice('密码已重置，其他设备已退出。请用新密码登录。')
+            setRecovered(true)
           }else await signIn()
         })
       }}>
-        {notice&&<Alert type="error" title={notice}/>}
-        {fillPreview&&mode==='login'&&<div className="preview-tip">已填好体验账号和密码，直接点登录即可。<br/>关闭体验窗口后，临时书库会清空。</div>}
-        {mode!=='login'&&<label>{mode==='activate'?'邀请码':'一次性找回码'}<Input.Password name="code" autoComplete="off" required minLength={43} maxLength={43}/></label>}
-        {mode==='activate'&&<p>管理员可以查看本库作品，私人对话仅本人可见。</p>}
-        <label>账号<Input name="login" autoComplete="username" required maxLength={40} placeholder="请输入账号"/></label>
-        <label>{mode==='login'?'密码':'新密码（至少 12 位）'}<Input.Password name="password" autoComplete={mode==='login'?'current-password':'new-password'} placeholder={mode==='login'?'请输入密码':'请设置新密码'} minLength={12} maxLength={128} required/></label>
+        {notice&&<Alert showIcon type="error" title={notice}/>}
+        {recovered&&mode==='login'&&<Alert showIcon type="success" title="密码已重置，其他设备已退出。请用新密码登录。"/>}
+        {fillPreview&&mode==='login'&&<Alert className="preview-tip" showIcon type="info" title="已填好体验账号和密码，直接点登录即可。" description="关闭体验窗口后，临时书库会清空。"/>}
+        {mode!=='login'&&<Form.Item label={mode==='activate'?'邀请码':'一次性找回码'} name="code"
+          rules={[{required:true,len:43,message:'请输入完整的 43 位'+(mode==='activate'?'邀请码':'找回码')}]}>
+          <Input.Password name="code" autoComplete="off" maxLength={43}/></Form.Item>}
+        {mode==='activate'&&<Alert type="info" showIcon title="管理员可以查看本库作品，私人对话仅本人可见。"/>}
+        <Form.Item label="账号" name="login" rules={[{required:true,whitespace:true,message:'请输入账号'}]}>
+          <Input name="login" autoComplete="username" maxLength={40} placeholder="请输入账号"/></Form.Item>
+        <Form.Item label={mode==='login'?'密码':'新密码（至少 12 位）'} name="password"
+          rules={[{required:true,message:'请输入密码'},{min:12,message:'密码至少需要 12 位'}]}>
+          <Input.Password name="password" autoComplete={mode==='login'?'current-password':'new-password'}
+            placeholder={mode==='login'?'请输入密码':'请设置新密码'} maxLength={128}/></Form.Item>
         <Button htmlType="submit" block type="primary" size="large">{mode==='login'?'登录':mode==='activate'?'激活账号':'重置密码'}</Button>
         <div className="actions">
           {mode!=='login'?<Button onClick={()=>setMode('login')}>返回登录</Button>:<>
             <Button type="link" onClick={()=>setMode('activate')}>使用邀请码</Button>
             <Button type="link" onClick={()=>setMode('recover')}>忘记密码</Button></>}
         </div>
-      </form>
+      </Form>
     </main>
   </ConfigProvider>
 }

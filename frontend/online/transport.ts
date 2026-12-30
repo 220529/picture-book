@@ -1,3 +1,7 @@
+import type {Ask} from './feedback'
+import {syncPreferences} from '../src/shared/accountPreferences'
+import {syncPositions} from '../src/shared/positions'
+import {receipt} from './operations'
 import {connectLibrary,type Drawing,type Page} from '../src/api'
 import {syncReading} from '../src/shared/reading'
 import {request,imageUrl,type Actor} from './api'
@@ -6,9 +10,9 @@ import {creation,portrait,settings,type Create,type Redesign,type Test} from './
 
 let actor:Actor
 let creator:ReturnType<typeof creation>
-export function updateActor(user:Actor){
+export function updateActor(user:Actor,ask:Ask){
   actor=user
-  creator=creation(user)
+  creator=creation(user,ask)
 }
 type Input=Partial<Drawing>&{
   id:string;ids?:string[];revision:number;scope:string;value?:unknown;setting?:unknown
@@ -17,8 +21,8 @@ type Input=Partial<Drawing>&{
   reference?:string;adopted:boolean;anchor?:string
 }
 
-export function startLibrary(user:Actor,initial:Row[]){
-  updateActor(user)
+export function startLibrary(user:Actor,initial:Row[],ask:Ask){
+  updateActor(user,ask)
   let rows=initial,state=home(actor,rows),first=true
   // 仅在首次打开书架时预取最近一天读过的最后一页，节流模式跳过。
   const connection=(navigator as Navigator&{connection?:{saveData:boolean}}).connection
@@ -31,7 +35,6 @@ export function startLibrary(user:Actor,initial:Row[]){
       image.src=imageUrl(recent.id,recent.design.resume!)
     }
   }
-  let newThread=crypto.randomUUID()
   const books=new Map<string,Work>()
   const positions=new Map<string,number>()
   const writes=new Map<string,Promise<void>>()
@@ -40,6 +43,19 @@ export function startLibrary(user:Actor,initial:Row[]){
     if(!/^[0-9a-f-]{36}$/.test(id))throw Error('绘本编号无效。')
     return 'works/'+id
   }
+  let queue=Promise.resolve()
+  function enqueue(write:()=>Promise<unknown>){
+    queue=queue.then(async()=>{await write()}).catch(()=>{window.dispatchEvent(new Event('preference-error'))})
+  }
+  syncPreferences({values:user.preferences,put:(key,value)=>enqueue(()=>call('sync/defaults','PUT',{[key]:value}))})
+  syncPositions({
+    get:id=>books.get(id)?.formats.positions,
+    put(id,positions){
+      const book=current(id)
+      book.formats.positions=positions
+      enqueue(()=>call(path(id)+'/formats','PUT',{positions,revision:book.revision}))
+    }
+  })
   async function load(id:string){
     const book=await call<Work>(path(id))
     if(!book.editable)throw Error('仅作者可在这里编辑绘本。')
@@ -77,6 +93,14 @@ export function startLibrary(user:Actor,initial:Row[]){
       state=home(actor,rows)
       return state
     }
+    if(route.startsWith('sync/drafts/'))return call(route,b.value?'PUT':'GET',b.value)
+    if(route==='export-scheme'){
+      const book=current(id)
+      if(!b.value)return book.formats.scheme
+      await call(path(id)+'/formats','PUT',{scheme:b.value,revision:book.revision})
+      book.formats.scheme=b.value
+      return
+    }
     if(route.startsWith('book/'))return detail(await load(route.slice(5)),actor,state)
     if(route==='preferences')return call('preferences/'+b.scope,b.value?'PUT':'GET',b.value)
     if(route==='catalog'||route==='models')return {models:actor.models.filter(m=>m.code===id).map(m=>m.code)}
@@ -86,9 +110,10 @@ export function startLibrary(user:Actor,initial:Row[]){
     }
     if(route==='chats'||route.startsWith('chats/'))return call(route==='chats'?'chats/list':route,'POST',b)
     if(route==='chat'){
-      const conversation=b.conversation?{id:b.conversation.id,revision:b.conversation.revision}:{id:newThread,revision:0}
+      const thread=b.conversation?undefined:await receipt(actor.library+':'+actor.id,['chat',b.message,b.textModel])
+      const conversation=b.conversation?{id:b.conversation.id,revision:b.conversation.revision}:{id:thread!.operation,revision:0}
       const {answer}=await creator.write(b.textModel,'chat',b.message,'',undefined,conversation,b.sourceIndex)
-      if(!b.conversation)newThread=crypto.randomUUID()
+      thread?.done()
       return {text:answer,history:await call('chats/list','POST',{id:conversation.id})}
     }
     if(route==='write')return {text:(await creator.write(b.textModel,'story',b.title)).answer}

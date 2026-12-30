@@ -1,7 +1,8 @@
+import {useDraftSync} from './DraftSync'
 import {useEffect,useState} from 'react'
-import {Alert,App,Button,Card,Checkbox,ConfigProvider,Dropdown,Input,Modal,Select,Space,Skeleton,Spin,Upload,Tag,Popover,Divider} from 'antd'
+import {Alert,App,Button,Card,Checkbox,ConfigProvider,Dropdown,Input,Modal,Select,Space,Skeleton,Spin,Upload,Tag,Popover,Divider,Tooltip} from 'antd'
 import {FileTextOutlined,MoreOutlined,PictureOutlined,SettingOutlined} from '@ant-design/icons'
-import {api,reason,type Drawing,type Page,type Trial,type Home,type Manuscript,type StorySource} from '../api'
+import {api,isOnline,reason,type Drawing,type Page,type Trial,type Home,type Manuscript,type StorySource} from '../api'
 import {ArtOptions,StyleSelect,DrawingControls,Field,TextControls,layouts} from '../shared/Controls'
 import {age,saveAge,textChoice,rememberText,newDrawing,rememberDrawing} from '../shared/catalog'
 import {artPreferences,rememberArt} from '../shared/artPreferences'
@@ -47,9 +48,10 @@ function ReadDraft({title,pages,close}:{title:string;pages:Page[];close:()=>void
   </Modal>
 }
 
-type Props={data:Home;refresh:()=>void}
+type Props={data:Home;refresh:()=>void;history?:(close:()=>void)=>React.ReactNode}
 
-export function CreateBook({data,id,refresh}:Props & {id?:string}){
+export function CreateBook({data,id,refresh,history}:Props & {id?:string}){
+  const [viewing,view]=useState(false)
   const [saved,set]=useState<Stored>()
   const [retry,retryOpen]=useState(0)
   const [error,fail]=useState('')
@@ -67,10 +69,12 @@ export function CreateBook({data,id,refresh}:Props & {id?:string}){
   if(!id)return <Editor data={data} refresh={refresh} submitted={set}/>
   if(error)return <Alert type="warning" title={error} action={<Space><Button href="#shelf">回书架</Button><Button onClick={()=>retryOpen(n=>n+1)}>重新读取</Button></Space>}/>
   if(saved?.task.id!==id)return <div className="split"><Card><Skeleton active paragraph={{rows:9}}/></Card><Card><Skeleton active paragraph={{rows:7}}/></Card></div>
-  return <Editor key={saved.task.id+':'+saved.task.revision+':'+saved.task.state} data={data} refresh={refresh} saved={saved} submitted={set}/>
+  return <>
+    {viewing&&history?.(()=>view(false))}
+    <Editor history={history} openHistory={()=>view(true)} key={saved.task.id+':'+saved.task.revision+':'+saved.task.state} data={data} refresh={refresh} saved={saved} submitted={set}/></>
 }
 
-function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:(draft:Stored)=>void}){
+function Editor({data,refresh,saved,submitted,history,openHistory}:Props & {openHistory?:()=>void;saved?:Stored;submitted:(draft:Stored)=>void}){
   const {message,modal}=App.useApp()
   const [setting,adjust]=useState(false)
   const [advanced,setAdvanced]=useState(false)
@@ -83,6 +87,11 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     if(saved?.task.state==='failed')document.getElementById('story-planning')?.scrollIntoView({block:'center'})
   },[saved?.task.state])
   function rememberDraft(version=revision){
+    if(isOnline())draft.choice??=drawing
+    sync.mark(version)
+    cache(version)
+  }
+  function cache(version=revision){
     if(!saved){rememberLocal();return}
     try{sessionStorage.setItem(cacheKey(saved.task.id),JSON.stringify({text:draft.text,original:draft.original,choice:draft.choice,revision:version}))}catch{}
   }
@@ -110,6 +119,16 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     (t.quality??'auto')!==(drawing.quality??'auto')||(t.size??'auto')!==(drawing.size??'auto'))
   const trialWarning=trials.length?'成功后会清除原有试画和采用记录。':''
   const [plan,setPlan]=useState(draft.plan)
+  const sync=useDraftSync(saved?.task.id??'new',revision,draft,content=>{
+    draft.text=content?.text??saved?.plan?.input??{title:'',story:'',style:0,layout:'float',freedom:'balanced',audience:age(data),...artPreferences()}
+    draft.original=content?.original
+    draft.choice=content?.choice??saved?.choice
+    if(!saved){draft.plan=undefined;setPlan(undefined)}
+    setText(draft.text)
+    setDrawing(newDrawing(data,draft.choice))
+    draft.submission=undefined
+    cache()
+  })
   const spread=!!drawing.format?.spread
   const units=storyUnits(text.story.replace(/\r\n?/g,'\n').trim())
   const issue=units.length?pageProblem(text,spread,units):''
@@ -170,14 +189,17 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     const path=location.hash
     const snapshot=draft.text
     const id=ref?.id??draft.submission??crypto.randomUUID()
-    if(!ref){draft.submission=id;rememberDraft()}
+    if(!ref){draft.submission=id;if(isOnline())draft.choice=drawing;cache()}
     rememberText('plan',choice)
+    const scratchToken=await sync.beforeSubmit()
+    if(snapshot!==draft.text)throw Error('同步后书稿有变化，请核对再生成。')
     const result=await api<{id:string;book?:string;task?:Stored['task']}>('manuscripts/start',{
-      id,revision,rewrite,text:rewrite?text:{...text,adapt:text.adapt??true},choice:drawing,target:choice,reference,retryLimit
+      id,revision,rewrite,scratchToken,text:rewrite?text:{...text,adapt:text.adapt??true},choice:drawing,target:choice,reference,retryLimit
     })
     const current=draft.text===snapshot
+    if(current)sync.finish()
     if(!saved&&current)clearDraft()
-    if(saved)try{sessionStorage.removeItem(cacheKey(id))}catch{}
+    if(saved&&current)try{sessionStorage.removeItem(cacheKey(id))}catch{}
     if(location.hash===path&&current){
       // 入队回执已包含任务状态，切换书稿地址时可以直接展示本次提交的内容。
       if(result.task)submitted({task:result.task,text,choice:drawing,target:choice,reference})
@@ -290,7 +312,10 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
     try{
       if(changed)throw Error('请恢复试画时的绘图设置或取消采用。')
       setSaving(true)
-      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref})
+      const scratchToken=await sync.beforeSubmit()
+      if(text!==draft.text)throw Error('同步后书稿有变化，请核对再生成。')
+      const {id,selection}=await createBook(data,{text,drawing,plan,draw,reference,adopted,manuscript:ref,scratchToken})
+      sync.finish()
       if(selection)rememberDrawing(selection)
       const current=text===draft.text
       if(current&&!saved)clearDraft()
@@ -304,13 +329,14 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
   return <>
     <div className="row heading create-heading">
       {planned?<div className="plan-title">
-        <h1 title={preview.title}>{preview.title}</h1>
+        <Tooltip title={preview.title}><h1>{preview.title}</h1></Tooltip>
         <p>分镜已保存 · {preview.pages.length}{spread?' 幅跨页 · '+preview.pages.length*2+' 页正文':' 页'} · {preview.style.split('，')[0]} · {data.audiences[text.audience??data.defaultAudience]}{preview.original&&' · 共读稿 '+wordCount(preview.pages.map(p=>p.text).join(''))+' 字'}</p>
       </div>:<h1>制作绘本</h1>}
       <Space wrap size={8}>
         {planned&&<Button disabled={saving||thinking} aria-expanded={showSource} onClick={()=>setShowSource(v=>!v)}>{showSource?'收起原文与设置':'原文与设置'}</Button>}
         {planned?<Dropdown disabled={saving||thinking} styles={{root:{zIndex:990}}} trigger={['click']} menu={{items:[
             ...(!needsReview&&adopted.length!==preview.pages.length?[{key:'save',label:'另存为绘本草稿',disabled:changed}]:[]),
+            ...(history?[{key:'history',label:'版本与生成记录'}]:[]),
             {key:'settings',label:'高级配置',icon:<SettingOutlined/>},
             {key:'setting',label:'统一画面设定'},
             {key:'plan',label:'重新分镜',icon:<FileTextOutlined/>,disabled:!hasText||cannotPlan},
@@ -318,6 +344,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
             {type:'divider'},{key:'new',label:'另做一本'}
           ],onClick:({key})=>{
             if(key==='save')void save(false)
+            if(key==='history')openHistory?.()
             if(key==='settings')setAdvanced(true)
             if(key==='setting')adjust(true)
             if(key==='plan')void ai('plan')
@@ -351,6 +378,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           </>)}
       </Space>
     </div>
+    {sync.banner}
     {working&&<Alert type="info" className="plan-ready" showIcon icon={<Spin size="small"/>}
       title={<ManuscriptStatus task={working}/>} description="书稿已保存，完成后会在这里显示分镜。可离开页面，稍后从创作任务继续。"/>}
     <ConfigProvider componentDisabled={saving||thinking}>
@@ -370,7 +398,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           <Input.TextArea aria-label="故事正文" value={text.story} showCount={{formatter:({count})=>wordCount(text.story)+' 字 · '+count+' 个字符（含空格和换行）'}}
             styles={{textarea:{fontSize:15,lineHeight:1.5}}} status={tooLong?'error':undefined} autoSize={{minRows:10,maxRows:16}}
             placeholder={hasText?"粘贴故事正文，或填写书名后点「按书名找故事」":"粘贴故事正文"} onChange={e=>update({story:e.target.value})}/>
-          {tooLong&&<p className="error">全文已保留。每册最多 6000 个字符，请按章节分册后再分镜。</p>}
+          {tooLong&&<Alert showIcon type="error" title="全文已保留。每册最多 6000 个字符，请按章节分册后再分镜。"/>}
         </Field>
         <PageCount text={text} units={units} spread={spread} print={!!drawing.format&&capabilities(drawing.format).print} issue={issue} onChange={update}
           actual={preview} target={textGroup&&choice.textModel?choice:undefined}
@@ -388,10 +416,10 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
             {filled&&<p>输出上限 {budget.initial} Token。{budget.retry?'达到长度限制时提高至 '+budget.retry+' 重试一次。':'使用固定上限，不自动重试。'}</p>}
           </UsageInfo>
         </p>}
-        {task==='plan'?<p className="hint">正在提交书稿…</p>:
+        {task==='plan'?<Space role="status"><Spin size="small"/>正在提交书稿…</Space>:
           plan&&!preview?<Alert type="warning" title="书稿或画面设置有改动，请重新分镜。"
             action={<Button size="small" onClick={restorePlan}>恢复上次书稿</Button>}/>:
-          !working&&!preview&&<p className="hint">{hasText?'提交后自动保存书稿，分镜完成时会提醒你。':'请先添加文本服务。'}</p>}
+          !working&&!preview&&<Alert showIcon type="info" title={hasText?'提交后自动保存书稿，分镜完成时会提醒你。':'请先添加文本服务。'}/>}
         {error&&!preview&&<Alert type="error" showIcon title={error}/>}
       </Card>
       <Card className="options">
@@ -456,7 +484,7 @@ function Editor({data,refresh,saved,submitted}:Props & {saved?:Stored;submitted:
           }}><Button disabled={!!adopted.length||saving||thinking}>{reference?'更换参考图':'添加角色参考图'}</Button></Upload>
           {reference&&!adopted.length&&<Button type="text" onClick={()=>saveReference()}>移除</Button>}
         </div>
-        {adopted.length>0&&<p className="hint">更换参考图前请先取消已采用的试画。</p>}
+        {adopted.length>0&&<Alert showIcon type="info" title="更换参考图前请先取消已采用的试画。"/>}
         <p className="hint">参考图可选，最多 4 MB。{saved?'更改后自动存入这份书稿。':'提交书稿时保存，提交前请留在本页。'}只在试画和正式绘图时发给图片服务。</p>
         </Modal>}
       </Card>

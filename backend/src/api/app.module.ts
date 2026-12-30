@@ -36,7 +36,8 @@ class TasksModule {}
 @Module({
   imports:[AccountsModule,LibraryModule,TasksModule],
   providers:[{provide:APP_FILTER,useClass:ProblemFilter}],
-  controllers:[WebController]
+  // 热更新时由 Vite 提供页面，无需先构建 dist/web。
+  controllers:process.env.PB_STAGE!=='isolated'&&process.env.PB_VITE==='1'?[]:[WebController]
 })
 export class AppModule {
   static register(db:Database,files:FileStore):DynamicModule {

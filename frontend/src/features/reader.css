@@ -15,7 +15,7 @@
 .reader-panel>.ant-spin{margin:auto}
 .reader-panel .ant-carousel{min-height:0;flex:1}
 .reader-panel :is(.slick-slider,.slick-list,.slick-track,.slick-slide,.slick-slide>div,.slick-slide>div>div){height:100%}
-.reader-panel .ant-carousel :is(.slick-prev,.slick-next){background:#142221aa;opacity:1;height:42px;width:42px;border-radius:50%;box-shadow:0 1px 5px #0002}
+.reader-panel .ant-carousel :is(.slick-prev,.slick-next){padding:0;color:white;background:#142221aa;opacity:1;height:42px;width:42px;border-radius:50%;box-shadow:0 1px 5px #0002}
 .reader-panel .ant-carousel :is(.slick-prev,.slick-next):hover{background:var(--primary)}
 .reader-panel .ant-carousel :is(.slick-prev,.slick-next):focus-visible{outline:2px solid white}
 .reader-panel .ant-carousel :is(.slick-prev,.slick-next):after{inset:0;margin:auto}

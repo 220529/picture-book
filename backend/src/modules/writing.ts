@@ -1,4 +1,3 @@
-import {randomUUID} from 'node:crypto'
 import {z} from 'zod'
 import {hash,type Query,type Database} from '../adapters/db.js'
 import {writeText} from '../adapters/relay.js'
@@ -8,7 +7,7 @@ import {audit,current,id,requireThat,revision,text,type Actor,Refused} from './c
 import {choose,modelCode} from './models.js'
 import {matches,thread} from './chats.js'
 import {own} from './works.js'
-import {checkBudget} from './meter.js'
+import {checkBudget,recordReply} from './meter.js'
 
 const input=z.strictObject({
   work:id.optional(),revision:revision.optional(),model:modelCode,operation:id,
@@ -61,10 +60,9 @@ export async function begin(q:Query,a:Actor,body:unknown):Promise<Grant|{result:
   const context=b.task==='chat'&&b.sourceIndex===undefined?(b.conversation?await q.rows(`SELECT question,answer FROM private_messages
     WHERE library_id=$1 AND actor_id=$2 AND thread_id=$3 ORDER BY created_at DESC LIMIT 4`,a.library,a.user,b.conversation.id):await history(q,a,b.work)).slice(0,4).reverse()
     .map(row=>row.question+'\n'+String(row.answer.answer).slice(0,2000)):[]
-  const attempt=randomUUID()
-  await q.exec(`INSERT INTO usage_ledger(attempt_id,library_id,actor_id,operation_id,fingerprint,kind,model,
-    model_version,state,estimate_fen,sent_at) VALUES ($1,$2,$3,$4,$5,'text',$6,$7,'reserved',$8,clock_timestamp())`,
-    attempt,a.library,a.user,b.operation,fingerprint,profile.code,profile.version,profile.fen)
+  const attempt=await q.insertId(`INSERT INTO usage_ledger(library_id,actor_id,operation_id,fingerprint,kind,model,
+    model_version,state,estimate_fen,sent_at) VALUES ($1,$2,$3,$4,'text',$5,$6,'reserved',$7,clock_timestamp())
+    RETURNING attempt_id AS id`,a.library,a.user,b.operation,fingerprint,profile.code,profile.version,profile.fen)
   await audit(q,a,'text.'+b.task,attempt)
   const {instruction,task,story,count}=b
   return {attempt,actor:a,profile,work:b.work,revision:b.revision,conversation:b.conversation,sourceIndex:b.sourceIndex,task:{instruction,task,story,count,selectedTitle,...(b.segments&&{segments:b.segments})},context}
@@ -80,7 +78,6 @@ export async function complete(db:Database,grant:Grant|{result:Suggestion}){
       WHERE attempt_id=$1 AND state='reserved'`,attempt,profile.remote?'review':'released',profile.remote?null:0))
     throw new Refused(502,'回复缺失或分镜校验失败，原稿未变，请先核对用量')
   }
-  const {actual}=reply
   const result={...reply.result,sourceIndex:grant.sourceIndex}
   const saved=await db.tx(async q=>{
     const valid=!grant.conversation||await matches(q,a,grant.conversation)
@@ -88,8 +85,7 @@ export async function complete(db:Database,grant:Grant|{result:Suggestion}){
       WHERE m.library_id=$1 AND m.user_id=$2 AND s.id=$3 AND NOT disabled FOR SHARE`,a.library,a.user,a.session)
     const unchanged=!work||await q.one(`SELECT 1 FROM works WHERE library_id=$1 AND owner_id=$2
       AND id=$3 AND revision=$4 FOR SHARE`,a.library,a.user,work,grant.revision)
-    const settled=await q.exec(`UPDATE usage_ledger SET state=$2,actual_fen=$3
-      WHERE attempt_id=$1 AND state='reserved'`,attempt,actual===null?'review':'settled',actual)
+    const settled=await recordReply(q,attempt,reply)
     if(!valid||!settled||!active||!unchanged)return false
     await q.exec(`INSERT INTO private_messages(attempt_id,library_id,actor_id,work_id,question,answer,thread_id)
       VALUES ($1,$2,$3,$4,$5,$6,$7)`,attempt,a.library,a.user,work,task.instruction,JSON.stringify(result),grant.conversation?.id)

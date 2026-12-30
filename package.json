@@ -7,6 +7,7 @@
   },
   "packageManager": "pnpm@10.28.1",
   "scripts": {
+    "dev": "cd backend && node scripts/local.mjs watch",
     "start": "pnpm --filter picture-book-backend dev",
     "preview": "pnpm --filter picture-book-backend build && cd backend && node scripts/local.mjs preview",
     "dev:backend": "pnpm --filter picture-book-backend dev:api",
@@ -16,6 +17,7 @@
     "check:backend": "pnpm --filter picture-book-backend check",
     "build": "pnpm --filter picture-book-backend build",
     "test": "pnpm --filter picture-book-backend test",
+    "test:dev": "cd backend && pnpm exec tsc && node scripts/local.mjs dev-check",
     "bootstrap": "pnpm --filter picture-book-backend bootstrap",
     "backup": "pnpm --filter picture-book-backend backup",
     "restore": "pnpm --filter picture-book-backend restore",

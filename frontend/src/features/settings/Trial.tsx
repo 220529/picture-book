@@ -70,7 +70,7 @@ export function TrialPanel({data,source,initial,onBusy}:{data:Home;source:()=>Se
     </ConfigProvider>
     <Button type="primary" icon={<PictureOutlined/>} loading={busy!==undefined} onClick={run}>试画一张</Button>
     {busy!==undefined&&<TrialStatus provider={busy}/>}
-    {status&&<p role="status">{status}</p>}
+    {status&&<Alert type="success" showIcon title={status}/>}
     {error&&<Alert type="error" title={error}/>}
     {result&&<Picture src={result.src} alt="试画插图"/>}
   </div>

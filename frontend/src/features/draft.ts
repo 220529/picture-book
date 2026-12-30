@@ -1,4 +1,4 @@
-import type {Preview,Drawing,Manuscript,Edit} from '../api'
+import {isOnline,type Preview,type Drawing,type Manuscript,type Edit} from '../api/index.ts'
 import {sameComposition} from '../../../shared/bookFormat.ts'
 
 import {artPreferences,newFormat} from '../shared/artPreferences.ts'
@@ -60,5 +60,9 @@ export function importStory(title:string,story:string,audience?:number,keepOrigi
     delete draft.text.prefix
   }
   draft.plan=undefined
+  if(isOnline())try{
+    const sync='picture-book:sync:new'
+    sessionStorage.setItem(sync,JSON.stringify({...JSON.parse(sessionStorage.getItem(sync)??'{}'),dirty:true}))
+  }catch{}
   rememberDraft()
 }

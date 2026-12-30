@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {App,Badge,Button,Drawer,Progress,Space,Tag} from 'antd'
+import {Alert,App,Badge,Button,Drawer,Progress,Space,Tag,Tooltip} from 'antd'
 import {BellOutlined,LoadingOutlined,RedoOutlined} from '@ant-design/icons'
 import {api,reason,type Home,type ManuscriptTask,type Entry} from '../api'
 import {cacheKey,generateFromTask,localChanges} from './manuscript'
@@ -15,9 +15,9 @@ export const inProgress=(t:ManuscriptTask)=>t.state==='queued'||t.state==='runni
 type Props={data:Home;refresh:()=>void}
 function TaskTime({value,label}:{value:number|string;label:string}){
   const date=new Date(value)
-  return <time dateTime={date.toISOString()} title={date.toLocaleString('zh-CN')}>{label} {date.toLocaleString('zh-CN',{
+  return <Tooltip title={date.toLocaleString('zh-CN')}><time dateTime={date.toISOString()}>{label} {date.toLocaleString('zh-CN',{
     year:date.getFullYear()!==new Date().getFullYear()?'numeric':undefined,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'
-  })}</time>
+  })}</time></Tooltip>
 }
 function BookMeta({book,data}:{book:Entry;data:Home}){
   const age=book.audience!=null&&data.audiences[book.audience]
@@ -43,7 +43,7 @@ export function ManuscriptRows({data,refresh,close}:{close?:()=>void}&Props){
     }
   }
   async function remove(t:ManuscriptTask){
-    if(!await modal.confirm({title:'撤销《'+t.title+'》的书稿？',content:<><PurposeTag format={t.format} size={t.size}/> 将删除这份书稿、参考图和分镜，无法恢复。已成书的绘本不受影响。</>,okText:'确认撤销',autoFocusButton:'cancel',cancelText:'取消',okButtonProps:{danger:true}}))return
+    if(!await modal.confirm({title:'撤销《'+t.title+'》的书稿？',content:<><PurposeTag format={t.format} size={t.size}/> 将删除这份书稿、参考图和分镜，无法恢复。已成书的绘本不受影响。</>,okText:'确认撤销',focusable:{autoFocusButton:'cancel'},cancelText:'取消',okButtonProps:{danger:true}}))return
     try{
       await api('manuscripts/remove',{id:t.id,revision:t.revision})
       try{sessionStorage.removeItem(cacheKey(t.id))}catch{}
@@ -125,10 +125,10 @@ export function Tasks({data,refresh}:Props){
       if(!await modal.confirm({title:'重试 '+items.length+' 本绘本，共 '+pages+' 幅插画？',
         content:<>
           <p>按各本保存的绘图设置和角色参考图，补齐缺图并重试失败的重画。每幅只请求一次，可能产生费用。重画成功后才替换原图。</p>
-          {items.map(({label,count,input,replace})=><p className="hint" key={input.id}>{label} · 补图 {count-replace.length} 幅
+          {items.map(({label,count,input,replace})=><div className="hint" key={input.id}>{label} · 补图 {count-replace.length} 幅
             {!!replace.length&&<strong> · 重画第 {replace.join('、')} 幅</strong>}
             {input.useScenes&&' · 自动参考同场景插画'}
-            {input.retryReviews&&<span className="error">（第 {input.retryReviews.map(r=>r.num).join('、')} 幅上次结果不明，重发可能重复计费）</span>}</p>)}
+            {input.retryReviews&&<Alert showIcon type="warning" title={<>第 {input.retryReviews.map(r=>r.num).join('、')} 幅上次结果不明，重发可能重复计费。</>}/>}</div>)}
           {!!skipped.length&&<><strong>本次跳过</strong>{notes}</>}
         </>,okText:'确认重试',cancelText:'取消'}))return
       const {submitted,failed}=await submitRetries(items)
@@ -138,11 +138,11 @@ export function Tasks({data,refresh}:Props){
     }catch(e){message.error(reason(e))}finally{setRetrying(false);refresh()}
   }
   return <>
-    <Badge className="task-badge" count={needsAction} offset={[-5,6]}><Button type="text" className="task-link" aria-label="创作任务"
-      title={['创作任务',...info].join(' · ')} onClick={()=>{show(true);refresh()}}
+    <Badge className="task-badge" count={needsAction} offset={[-5,6]}><Tooltip title={['创作任务',...info].join(' · ')}><Button type="text" className="task-link" aria-label="创作任务"
+      onClick={()=>{show(true);refresh()}}
       icon={jobs.length||tests.length||activeDesigns.length||manuscripts.some(inProgress)?<LoadingOutlined/>:<BellOutlined/>}>
       <span className="task-label">创作任务{!!info.length&&<span>{info.join(' · ')}</span>}</span>
-    </Button></Badge>
+    </Button></Tooltip></Badge>
     <Drawer className="task-drawer" open={open} title="创作任务" onClose={close} size={480} extra={<Button type="primary" href="#new" onClick={close}>另做一本</Button>}>
       {!!manuscripts.length&&<><h2>书稿</h2><ManuscriptRows data={data} refresh={refresh} close={close}/></>}
       {!!unfinished.length&&<h2 className="task-title">插画设计</h2>}
@@ -154,7 +154,7 @@ export function Tasks({data,refresh}:Props){
             <h3>{source.title} <PurposeTag format={source.format} size={source.size}/></h3>
             <Button size="small" href={'#book/'+source.id} onClick={close}>{task.error?'查看原因':'查看进度'}</Button>
           </div>
-          {task.error?<p className="error">设计未完成，绘本已保留。</p>:<>
+          {task.error?<Alert showIcon type="error" title="设计未完成，绘本已保留。"/>:<>
             <p><DesignStatus task={task}/></p>
             <p className="hint">{task.draw?'设计完成后自动绘制 '+source.total+' 幅':'完成后只存草稿'}</p>
           </>}

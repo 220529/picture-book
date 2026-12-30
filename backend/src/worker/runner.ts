@@ -8,6 +8,8 @@ import { drawImage } from '../adapters/relay.js'
 import type { Profile } from '../adapters/models.js'
 import { conclude,stopQueued } from '../modules/generation.js'
 import { copySource } from '../modules/copies.js'
+import {snapshot} from '../modules/versions.js'
+import {hash} from '../adapters/db.js'
 import { prune } from '../modules/works.js'
 import { dispatchMinimum } from '../modules/queue.js'
 import {sizes,decodeReading} from '../adapters/png.js'
@@ -79,7 +81,7 @@ export async function claim(q:Query):Promise<Ticket|undefined> {
     reading:pending.reading_checksum?{checksum:pending.reading_checksum,bytes:pending.reading_bytes}:undefined,
     model:pending.model,version:pending.model_version,attempt:pending.attempt,profile,
     trial:pending.trial,frame:Object.hasOwn(sizes,work.options.size)?work.options.size:work.frame??'landscape',
-    quality:work.options.quality,reference:(pending.use_scenes?work.reference:null)??pending.character_id,
+    quality:work.options.quality&&work.options.quality!=='auto'?work.options.quality:profile?.options?.quality??'auto',reference:(pending.use_scenes?work.reference:null)??pending.character_id,
     referenceData:pending.use_portrait&&work.portrait?Buffer.from(work.portrait.slice(22),'base64'):undefined,
     prompt:recover||pending.copy_from?'':[work.style,work.characters,work.options?.prefix,...Object.values(work.options?.setting??{}),work.scene,work.prompt].filter(Boolean).join('\n')}
 }
@@ -128,6 +130,8 @@ export async function finish(q:Query,t:Ticket,images?:PageImages) {
       ON CONFLICT (work_id,num) DO UPDATE SET reading_id=excluded.reading_id,model=excluded.model,
       model_version=excluded.model_version`,t.work,t.num,t.id,t.model,t.version)
   } else {
+    if(await q.one('SELECT 1 FROM pages WHERE work_id=$1 AND num=$2 AND reading_id IS NOT NULL',t.work,t.num))
+      await snapshot(q,t.work,'替换插画前',t.job)
     await q.exec('DELETE FROM page_trials WHERE work_id=$1 AND num=$2',t.work,t.num)
     await q.exec(`UPDATE picture_books SET options=jsonb_set(options,'{reference}',to_jsonb($1::text))
       WHERE work_id=$2 AND options->>'reference'=(SELECT reading_id::text FROM pages WHERE work_id=$2 AND num=$3)`,
@@ -180,7 +184,7 @@ async function referenceBytes(db:Database,files:FileStore,t:Ticket){
 async function settle(q:Query,t:Ticket){
   await q.exec(`UPDATE usage_ledger SET
     state=CASE WHEN estimate_fen>0 AND actual_fen IS NULL THEN 'review' ELSE 'settled' END,
-    actual_fen=CASE WHEN estimate_fen=0 THEN 0 ELSE actual_fen END
+    actual_fen=CASE WHEN model IN ('mock','sketch') THEN 0 ELSE actual_fen END
     WHERE item_id=$1 AND state='reserved'`,t.id)
 }
 
@@ -202,12 +206,18 @@ async function prepareOriginal(db:Database,files:FileStore,staging:FileStore,t:T
       return
     }
     try {
+      const {width,height}=sizes[t.frame]
+      const params={model:t.model,version:t.version,prompt:t.prompt,size:width+'x'+height,
+        quality:t.quality??'auto',trial:t.trial,reference:t.referenceData?t.reference??'portrait':null,
+        referenceHash:t.referenceData?hash(t.referenceData):undefined}
+      await db.tx(q=>q.exec(`INSERT INTO drawing_records(attempt_id,work_id,reading_id,num,params)
+        VALUES ($1,$2,$3,$4,$5) ON CONFLICT (attempt_id) DO NOTHING`,t.attempt,t.work,t.id,t.num,JSON.stringify(params)))
       if(t.profile?.remote){
-        const {width,height}=sizes[t.frame]
         const reply=await drawImage(t.profile,t.attempt,t.prompt,width+'x'+height,t.referenceData,signal,t.quality)
         data=reply.data
-        if(reply.actual!==null)await db.tx(q=>q.exec(`UPDATE usage_ledger SET actual_fen=$2,state='settled'
-          WHERE attempt_id=$1 AND state IN ('reserved','review')`,t.attempt,reply.actual))
+        if(reply.actual!==null||reply.tokens!==undefined)await db.tx(q=>q.exec(`UPDATE usage_ledger
+          SET actual_fen=$2,total_tokens=$3,state=CASE WHEN $2::int IS NULL THEN state ELSE 'settled' END
+          WHERE attempt_id=$1 AND state IN ('reserved','review')`,t.attempt,reply.actual,reply.tokens??null))
       }else data=await draw(t)
     } catch(error) {
       if(error instanceof ModelBusy)return 'throttled' as const
@@ -268,8 +278,8 @@ async function deferDrawing(q:Query,t:Ticket) {
   const previous=await q.one(`UPDATE usage_ledger SET state='released',actual_fen=0,item_id=NULL
     WHERE attempt_id=$1 AND state='reserved' RETURNING usage_day::text,estimate_fen`,t.attempt)
   if(!previous)throw Error('缺少尝试记录')
-  await q.exec(`INSERT INTO usage_ledger(attempt_id,library_id,actor_id,item_id,state,model,model_version,usage_day,estimate_fen)
-    VALUES ($1,$2,$3,$4,'reserved',$5,$6,$7,$8)`,randomUUID(),t.library,t.actor,t.id,t.model,t.version,previous.usage_day,previous.estimate_fen)
+  await q.exec(`INSERT INTO usage_ledger(library_id,actor_id,item_id,state,model,model_version,usage_day,estimate_fen)
+    VALUES ($1,$2,$3,'reserved',$4,$5,$6,$7)`,t.library,t.actor,t.id,t.model,t.version,previous.usage_day,previous.estimate_fen)
   await q.exec(`UPDATE worker_state SET model_retry_at=now()+retry_delay(i.failures)
     FROM job_items i WHERE i.id=$1`,t.id)
   await q.exec(`UPDATE job_items SET state='queued',lease=null,lease_until=null,
@@ -295,7 +305,7 @@ async function capacity(db:Database,files:FileStore,staging:FileStore) {
 export async function tick(db:Database,files:FileStore,draw=mockImage,staging:FileStore=new LocalFiles('stage'),convert=readingImage) {
   return db.workerStep(async signal=>{
     if(await db.tx(mode)==='readonly')return false
-    await db.tx(q=>q.exec(`UPDATE usage_ledger SET state='review' WHERE kind='text' AND state='reserved'
+    await db.tx(q=>q.exec(`UPDATE usage_ledger SET state='review' WHERE (kind='text' OR fingerprint='relay.probe') AND state='reserved'
       AND sent_at<now()-interval '2 minutes'`))
     const cleaned=await clean(db,files,staging)
     const free=await capacity(db,files,staging)

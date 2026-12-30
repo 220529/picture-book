@@ -13,13 +13,14 @@ export const value=(r:Request)=>r.cookies[sessionName]??''
 @Injectable()
 export class SessionService {
   constructor(private readonly db:Database,private readonly identity:Identity){}
-  run<T>(r:Request,run:(q:Query,a:Actor)=>Promise<T>) {
+  run<T>(r:Request,run:(q:Query,a:Actor)=>Promise<T>,editMembership=false) {
     const token=value(r)
     const write=r.method!=='GET' && r.method!=='HEAD'
     return this.db.tx(async q=>{
       if(write&&!readonlyAllowed(r.method,r.url.split('?')[0]!))
         requireThat(await mode(q)!=='readonly',503,'当前处于只读核对模式')
-      const a=await this.identity.authenticate(q,token,write)
+      // 并发保存个人偏好或新书草稿时直接取得写锁，避免两个会话同时升级共享锁。
+      const a=await this.identity.authenticate(q,token,write,editMembership)
       if(write)requireThat(r.headers['x-book-csrf']===csrf(token),403,'会话已变化，请刷新')
       return run(q,a)
     })

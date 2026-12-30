@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>小小绘本馆 · 数据库关系图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f5;color:#1d3035;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main,header{max-width:1420px;margin:auto;padding:26px 4vw}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:0}
+h1,h2,h3,p{margin:0}h1{font-size:22px}h2{font:600 26px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+h3{font-size:15px;margin:24px 0 10px}
+small,footer,#stats,#notice{color:#52686c;font-size:13px}
+code{font-family:ui-monospace,monospace;font-size:13px;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:256px minmax(0,1fr);gap:28px}
+aside{min-width:0;position:sticky;top:14px;align-self:start}
+input,select{font:inherit;color:inherit;background:white;border:1px solid #bbcacc;border-radius:10px;padding:10px 14px;width:100%}
+nav{max-height:calc(100vh - 170px);overflow:auto;margin-top:14px}
+a{color:#155d57;text-decoration:none;border-radius:9px;display:block;padding:9px 12px}
+a:hover{background:#e0eeea}a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #d39942}
+nav a[aria-current]{background:#164e4b;color:white}
+nav a[aria-current] small{color:#d1e9df}
+nav small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav b{display:block;margin:12px 0 4px 12px;font-size:12px;color:#597073}
+#quick{display:none;margin-top:8px}
+article{min-width:0}
+.panel{background:white;border-radius:14px;border:1px solid #dee6e4;padding:22px;min-width:0}
+#subtitle{color:#476467;margin:4px 0 10px}
+#meta{color:#327469;font-size:13px}
+.map{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.75fr) minmax(0,1.18fr);align-items:center;gap:clamp(30px,4vw,64px)}
+.map svg{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;overflow:visible}
+.map .edge, .map .node{position:relative;z-index:1}
+.edge code{font-weight:600;color:#1e5a54}.edge span{margin-left:7px;font-size:12px;color:#486761;overflow-wrap:anywhere}
+.node{text-align:center;background:#164e4b;color:white;border-radius:12px;padding:17px 5px}
+.node small{display:block;color:#d8eee2}
+.edge{margin:6px 0;border:1px solid #caddd7;background:#f4faf6;padding:5px 10px;line-height:1.34}
+.edge small{display:block;overflow-wrap:anywhere;line-height:1.5}
+#diagram{color:#40887f}
+#parents>small,#children>small{font-weight:600}
+#notice{margin:10px 0 0}
+.scroll{overflow:auto;border:1px solid #dce5e2;border-radius:12px;background:white}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:left}
+th{font-size:12px;color:#51666a;background:#ecf2ef;white-space:nowrap}
+th,td{padding:11px 12px;vertical-align:top;overflow-wrap:anywhere}
+td{border-top:1px solid #e4ebe8}
+td:first-child{min-width:120px}td:nth-child(2){min-width:180px}
+tr:hover{background:#f4faf6}
+.tag{font-size:11px;display:inline-block;background:#f8ecd3;color:#764b0b;padding:1px 6px;border-radius:5px;margin-right:4px}
+.fk{background:#def1eb;color:#14574e}
+summary{cursor:pointer;font-weight:600}
+details{margin:18px 0}details code{display:block;background:#eaf1ed;margin-top:7px;padding:9px;border-radius:6px}
+footer{margin-top:24px}
+@media(max-width:900px){
+main{display:block;padding-top:16px}aside{position:static;margin-bottom:16px}nav{display:none}#quick{display:block}.panel{padding:16px}
+}
+@media(max-width:640px){
+.map{display:flex;flex-direction:column;gap:8px;align-items:stretch}.node{padding:8px}
+#diagram{display:none}
+thead{display:none}table,tbody,tr,td{display:block}td{border:0;padding:3px 12px}td:first-child{padding-top:12px}
+td:nth-child(3),td:nth-child(4){display:inline-block;color:#54706e;font-size:12px;padding-right:0}
+tr{padding-bottom:8px;border-top:1px solid #dde8e4}
+}
+</style>
+<header><h1>小小绘本馆 · 数据库关系图</h1><span id="stats"></span></header>
+<main>
+<aside>
+  <input type="search" placeholder="查表、字段或中文含义" aria-label="查表、字段或中文含义" id="find">
+  <select id="quick" aria-label="选择表或视图"></select>
+  <nav aria-label="表和视图"></nav>
+</aside>
+<article>
+  <div class="panel">
+    <h2 id="name"></h2><p id="subtitle"></p><div id="meta"></div>
+    <h3>直接关联</h3>
+    <div class="map">
+      <svg id="diagram" aria-hidden="true"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L6 3.5 L0 7" fill="#40887f"/></marker></defs><g fill="none" stroke="#80ada6" stroke-width="1.5" marker-end="url(#arrow)"></g></svg>
+      <div id="parents"></div>
+      <div class="node"><small>当前对象</small><code id="focus"></code></div>
+      <div id="children"></div>
+    </div>
+    <p id="notice">箭头从引用方指向被引用方。点表名继续查看，浏览器后退可返回上一张表。</p>
+    <details><summary>查看外键列和删除规则</summary><div id="rules"></div></details>
+  </div>
+  <h3>字段说明</h3>
+  <div class="scroll"><table><thead><tr><th>字段</th><th>业务含义</th><th>类型</th><th>可空</th><th>默认值或生成规则</th></tr></thead><tbody></tbody></table></div>
+  <footer>本页只含数据库结构。主键唯一标识一条记录，多个主键列共同组成联合主键。外键列的顺序与目标列一一对应。视图没有独立的主键或外键。<br>在 Navicat 打开 public 下的 data_dictionary 可查当前数据库，book_overview 可查每本书的配图进度。</footer>
+</article>
+</main>
+<script id="schema" type="application/json">{"version":"023_disable_budget_by_default.sql","objects":[{"name":"account_recovery","note":"账号当前有效的找回凭据","kind":"表","cols":[["user_id","需找回的账号编号，每个账号最多保留一条","uuid","是","否",null],["digest","一次性找回码的摘要，请勿分享","text","否","否",null],["created_at","找回码签发时间","timestamp with time zone","否","否","now()"]]},
+{"name":"accounts","note":"登录账号，可加入多个书库","kind":"表","cols":[["id","账号编号，在各个书库中保持一致","uuid","是","否","uuidv7()"],["login","登录名，去除首尾空格并转成小写后唯一","text","否","否",null],["password_hash","带盐的口令校验值，空值表示尚未设置口令，请勿分享","text","否","是",null],["manages_models","是否有权管理模型目录，与书库管理员角色分开授予","boolean","否","否","false"]]},
+{"name":"assets","note":"作品文件索引，大图和导出包保存在文件存储中","kind":"表","cols":[["id","文件编号，与存储对象使用相同的键","uuid","是","否",null],["work_id","文件所属作品编号","uuid","否","否",null],["purpose","文件用途，original 原图、reading 阅读图、export 导出包","text","否","否",null],["checksum","文件内容的 SHA-256 摘要","text","否","否",null],["bytes","文件大小，单位为字节","integer","否","否",null],["original_id","阅读图对应的原图编号，可为空","uuid","否","是",null],["original_purpose","固定生成 original，约束原图引用的文件类型","text","否","是","自动计算 'original'::text"],["thumbnail","阅读图的 PNG 缩略图，供书架封面快速加载","bytea","否","是",null]]},
+{"name":"audit_events","note":"关键操作的审计日志","kind":"表","cols":[["id","数据库自增的日志序号","bigint","是","否","自增编号"],["library_id","操作发生的书库编号","uuid","否","否",null],["actor_id","执行操作的账号编号","uuid","否","否",null],["action","操作代码，例如确认成品、删除作品或变更权限","text","否","否",null],["target_id","操作对象编号，具体含义由操作代码决定，可为空","uuid","否","是",null],["occurred_at","操作发生时间","timestamp with time zone","否","否","now()"]]},
+{"name":"backup_binding","note":"当前数据库与受控备份库的绑定关系","kind":"表","cols":[["singleton","固定为真，保证当前数据库只绑定一个备份库","boolean","是","否","true"],["vault_id","已绑定的备份库编号，尚未绑定时为空","uuid","否","是",null]]},
+{"name":"backup_runs","note":"每次备份执行的状态与结果统计","kind":"表","cols":[["id","备份执行编号，同时用于标识本次备份文件集合","uuid","是","否","uuidv7()"],["started_at","启动备份的时间","timestamp with time zone","否","否","clock_timestamp()"],["finished_at","备份执行结束时间","timestamp with time zone","否","是",null],["snapshot_at","成功备份对应的一致性恢复时间点","timestamp with time zone","否","是",null],["result","备份结果，running 进行中、ok 成功、failed 失败","text","否","否",null],["mirrored","是否已写入独立备份副本","boolean","否","否","false"],["works","本次备份报告的作品数","integer","否","是",null],["images","本次备份写入的原图和阅读图文件总数，含历史版本引用","integer","否","是",null]]},
+{"name":"book_overview","note":"绘本概览，每本一行，统计当前配图和可回退版本","kind":"视图","cols":[["作品编号","对应作品主表的编号","uuid","否",null,null],["书名","当前作品名称","text","否",null,null],["画风","当前绘本的画风描述","text","否",null,null],["阶段","按样品、已确认、书稿和绘本草稿区分","text","否",null,null],["修订号","用于防止覆盖其他设备改动的当前版本号","integer","否",null,null],["总页数","正文页总数，不含导出时额外添加的页面","bigint","否",null,null],["已配图页数","已经采用阅读图的页数，不计未采用的试画","bigint","否",null,null],["缺图页数","尚未采用阅读图的页数","bigint","否",null,null],["历史版本数","可用于回退的版本数量，最多保留五版","bigint","否",null,null],["阅读页码","作者上次阅读的页码","integer","否",null,null],["更新时间","作品最近一次记录的更新时间","timestamp with time zone","否",null,null]]},
+{"name":"book_versions","note":"每本书最近五个可恢复的分镜和插画版本","kind":"表","cols":[["id","历史版本编号，回退时用于指定目标版本","uuid","是","否","uuidv7()"],["work_id","版本所属作品编号","uuid","否","否",null],["created_at","留存该版本的时间","timestamp with time zone","否","否","clock_timestamp()"],["reason","留档原因，例如修改分镜前、替换插画前或回退前","text","否","否",null],["job_id","触发留档的绘图任务编号，同一批重画只留一版，手工编辑时为空","uuid","否","是",null],["snapshot","当时的原文、设置、逐页分镜与阅读图编号，不重复存放插图文件","jsonb","否","否",null]]},
+{"name":"cleanups","note":"删除作品后的清理回执，供发起人查询进度","kind":"表","cols":[["id","清理回执编号，可关联多个待删除对象","uuid","是","否","uuidv7()"],["library_id","原作品所属书库编号","uuid","否","否",null],["requester","发起删除的成员账号编号","uuid","否","否",null],["work_id","被删除作品的原编号，作品删除后仍保留","uuid","否","是",null]]},
+{"name":"data_dictionary","note":"数据字典，按表名和字段顺序列出中文说明、类型与主外键","kind":"视图","cols":[["表名","表或视图的数据库名称","name","否",null,null],["表说明","表或视图的中文用途说明","text","否",null,null],["对象类型","区分实体表和查询视图","text","否",null,null],["序号","字段在数据库对象中的物理顺序","smallint","否",null,null],["字段名","用于编写查询的列名","name","否",null,null],["字段说明","字段的业务含义、单位或取值说明","text","否",null,null],["类型","数据库字段类型","text","否",null,null],["主键","该列是否属于主键，包括联合主键","text","否",null,null],["外键指向","外键实际引用的表名与列名，同一字段的多个目标以顿号分隔","text","否",null,null],["允许为空","该列是否可为空，视图不判断","text","否",null,null],["默认值或生成规则","数据库自动填入的值、自增方式或生成表达式","text","否",null,null]]},
+{"name":"dispatch_status","note":"汇总工作进程心跳、磁盘和模型状态的调度视图","kind":"视图","cols":[["checked_at","最近一次运行状态检查时间","timestamp with time zone","否",null,null],["free_bytes","可用磁盘空间，单位为字节","bigint","否",null,null],["disk_issue","磁盘空间不足或探测异常的原因","text","否",null,null],["model_retry_at","模型限流后可恢复派发的时间","timestamp with time zone","否",null,null],["pause","当前暂停原因，worker 心跳过期、disk 空间不足、unavailable 探测失败、storage 存储异常、throttled 限流","text","否",null,null]]},
+{"name":"drawing_records","note":"绘图派发参数，按请求尝试留存，随作品删除","kind":"表","cols":[["attempt_id","对应账本中的一次绘图尝试","uuid","是","否",null],["work_id","此次绘图所属作品编号","uuid","否","否",null],["reading_id","本次请求预定的阅读图编号，失败或清理后可能没有对应文件","uuid","否","否",null],["num","请求发出时的正文页码","integer","否","否",null],["created_at","绘图参数记录时间","timestamp with time zone","否","否","clock_timestamp()"],["params","实际组合的提示词、尺寸、质量、模型版本及参考图标识和摘要","jsonb","否","否",null]]},
+{"name":"export_pages","note":"打包期间锁定的书页内容，任务结束后释放","kind":"表","cols":[["work_id","快照所属作品编号","uuid","否","否",null],["export_id","所属导出任务编号","uuid","是","否",null],["num","导出时的正文页码","integer","是","否",null],["body","导出时锁定的本页正文","text","否","否",null],["reading_id","导出时引用的阅读图编号，打包期间保留文件","uuid","否","否",null],["purpose","固定为 reading，确保打包使用阅读图","text","否","否","'reading'::text"]]},
+{"name":"exports","note":"离线图文包或插画包的生成任务及下载期限","kind":"表","cols":[["id","导出任务编号，成功后同时作为导出文件编号","uuid","是","否","uuidv7()"],["library_id","导出所属书库编号","uuid","否","否",null],["actor_id","发起导出的作者账号编号","uuid","否","否",null],["work_id","导出来源作品编号","uuid","否","否",null],["title","导出时锁定的书名","text","否","否",null],["revision","导出时锁定的作品修订号","integer","否","否",null],["state","导出状态，queued 待处理、done 可下载、cancelled 已取消","text","否","否",null],["expires_at","可下载期限，过期后回收文件","timestamp with time zone","否","否","(now() + '24:00:00'::interval)"],["retry_at","允许下次尝试打包的时间","timestamp with time zone","否","否","now()"],["created_at","发起导出的时间","timestamp with time zone","否","否","now()"],["failures","导出失败次数，用于计算重试间隔","integer","否","否","0"],["failure_kind","最近的失败类别，storage 存储不可用、disk 磁盘空间不足","text","否","是",null],["format","导出格式，book 为图文包，images 为插画包","text","否","否","'book'::text"]]},
+{"name":"invitations","note":"书库邀请，激活后消费","kind":"表","cols":[["digest","邀请码的摘要，用于核对和防止重复激活","text","是","否",null],["library_id","邀请加入的书库编号","uuid","否","否",null],["user_id","已预留的账号编号，空值表示在激活时创建账号","uuid","否","是",null],["daily_images","新成员激活后获得的每日绘图次数","integer","否","否","0"],["expires_at","邀请失效时间","timestamp with time zone","否","否","(now() + '24:00:00'::interval)"],["id","管理邀请时使用的公开编号，可用于撤销邀请","uuid","否","否","uuidv7()"]]},
+{"name":"job_items","note":"每个绘图或复制任务中需要处理的单页","kind":"表","cols":[["id","页任务编号，成功后同时作为阅读图的文件编号","uuid","是","否","uuidv7()"],["library_id","页任务所属书库编号","uuid","否","否",null],["actor_id","发起页任务的作者账号编号","uuid","否","否",null],["job_id","所属任务编号，与页码一起唯一","uuid","否","否",null],["num","目标正文页码，从 1 开始","integer","否","否",null],["state","页任务状态，queued 排队、sending 处理中、done 完成、cancelled 取消、review 待核账","text","否","否",null],["lease","当前工作进程领取该页的随机凭据，用于拒绝过期结果","uuid","否","是",null],["lease_until","当前领取凭据失效时间，超时后可检查并接续处理","timestamp with time zone","否","是",null],["stage_id","模型输出暂存文件的随机编号","uuid","否","否","gen_random_uuid()"],["upload_checksum","待上传文件的内容摘要，用于中断后校验","text","否","是",null],["upload_bytes","待上传文件大小，单位为字节","integer","否","是",null],["original_id","为该页预分配的原图文件编号","uuid","否","是","uuidv7()"],["original_ready","原图是否已完成上传和校验","boolean","否","否","false"],["reading_checksum","转换后的阅读图内容摘要","text","否","是",null],["reading_bytes","转换后的阅读图大小，单位为字节","integer","否","是",null],["copy_from","跨书复制时的来源阅读图编号，任务结束后清空","uuid","否","是",null],["upload_wait_at","模型结果已暂存并开始等待上传的时间","timestamp with time zone","否","是",null],["failures","处理失败次数，用于计算重试间隔","integer","否","否","0"],["failure_kind","最近的失败类别，storage 存储、processing 转换处理、throttled 限流","text","否","是",null]]},
+{"name":"jobs","note":"整书绘制、单页重画、试画或跨书复制任务","kind":"表","cols":[["id","任务编号，一个任务可以包含多个页任务","uuid","是","否","uuidv7()"],["library_id","任务所属书库编号","uuid","否","否",null],["actor_id","发起任务的作者账号编号","uuid","否","否",null],["work_id","目标作品编号","uuid","否","否",null],["operation_id","客户端操作号，同一作者在本库重试时复用任务","uuid","否","否",null],["fingerprint","操作参数摘要，用于识别重复提交与参数冲突","text","否","否",null],["revision","提交任务时的作品修订号","integer","否","否",null],["model","绘图模型代码，copy 表示从另一作品复制插画","text","否","否",null],["state","任务状态，active 进行中、review 待核账、done 完成、cancelled 已取消","text","否","否",null],["created_at","提交任务的时间","timestamp with time zone","否","否","now()"],["ready_at","下一轮调度排序时间，用于不同作品间轮流派发","timestamp with time zone","否","否","now()"],["stop_requested","作者是否已要求停止后续派发","boolean","否","否","false"],["trial","是否仅生成一张供作者选择的试画","boolean","否","否","false"],["model_version","入队时锁定的绘图模型版本","text","否","否","'local-1'::text"],["character_id","手动指定的参考阅读图编号","uuid","否","是",null],["use_portrait","是否允许使用本书上传的角色参考图","boolean","否","否","false"],["use_scenes","是否自动引用同场景已绘制的插画","boolean","否","否","true"],["finished_at","任务离开进行中状态的时间","timestamp with time zone","否","是",null],["complete_redraw","是否整本重画，包括已有插画的页面","boolean","否","否","false"]]},
+{"name":"libraries","note":"书库及全体成员共享的每日额度","kind":"表","cols":[["id","书库编号，划分作品和成员的访问范围","uuid","是","否","uuidv7()"],["daily_images","全库每日可用绘图次数","integer","否","否","0"],["daily_text","全库每日可用文字请求次数","integer","否","否","100"],["daily_fen","全库每日预算上限，单位为分，仅约束已开启预留的模型","integer","否","否","0"]]},
+{"name":"memberships","note":"账号在指定书库的角色、额度和个人偏好","kind":"表","cols":[["library_id","所属书库编号，与账号编号共同标识一条成员记录","uuid","是","否",null],["user_id","成员账号编号","uuid","是","否",null],["role","本库角色，admin 为管理员，creator 为创作者","text","否","否",null],["daily_images","成员每日可用绘图次数，同时受书库额度限制","integer","否","否","0"],["disabled","是否停用该成员在当前书库的访问权限","boolean","否","否","false"],["daily_text","成员每日可用文字请求次数","integer","否","否","0"],["daily_fen","成员每日预算上限，单位为分，仅约束已开启预留的模型","integer","否","否","0"],["models","允许使用的模型代码列表，模型还需在目录中启用","text[]","否","否","ARRAY['mock'::text, 'writer'::text]"],["typography","手机阅读、大屏阅读和导出各自的字体与字号","jsonb","否","否","'{}'::jsonb"],["creation","个人创作偏好，含默认画风、画幅、模型与同场景参考","jsonb","否","否","'{}'::jsonb"],["scratch","尚未建书的新稿内容与同步令牌，清空后保留令牌以防旧稿重传","jsonb","否","否","'{}'::jsonb"]]},
+{"name":"migrations","note":"已执行的数据库迁移，每个脚本一行","kind":"表","cols":[["name","迁移脚本文件名，前三位表示执行顺序","text","是","否",null],["digest","脚本内容的 SHA-256 摘要，启动时校验已执行脚本是否变更","text","否","否",null]]},
+{"name":"model_catalog","note":"服务端登记的文字与绘图模型","kind":"表","cols":[["code","模型代码，对应服务端配置","text","是","否",null],["kind","模型用途，text 为文字，image 为绘图","text","否","否",null],["enabled","是否开放给已获授权的成员","boolean","否","否","false"],["preferred","是否为该用途的首选模型，同一用途最多一个","boolean","否","否","false"]]},
+{"name":"model_settings","note":"模拟绘图开关与模型配置写入锁，全库一行","kind":"表","cols":[["id","固定为真，保证全表只有一条设置记录","boolean","是","否","true"],["enabled","模拟绘图模型 mock 是否启用","boolean","否","否","false"]]},
+{"name":"page_trials","note":"每页最后一次尚未采用的试画，仅作者可见","kind":"表","cols":[["work_id","试画所属绘本编号","uuid","是","否",null],["num","试画对应的正文页码","integer","是","否",null],["reading_id","试画的阅读图编号，采用后转入当前页","uuid","否","否",null],["purpose","固定生成 reading，限定试画所用的文件类型","text","否","是","自动计算 'reading'::text"],["model","试画使用的模型代码","text","否","否","'mock'::text"],["model_version","试画使用的模型版本，采用时需重新核对","text","否","否","'local-1'::text"]]},
+{"name":"pages","note":"当前版本的正文、画面描述及已采用插画","kind":"表","cols":[["work_id","所属绘本编号，与页码组成主键","uuid","是","否",null],["num","正文页码，范围为 1 至 48","integer","是","否",null],["body","读者看到的本页正文","text","否","否",null],["prompt","本页画面描述，绘制时还会合并画风、角色和场景","text","否","否",null],["reading_id","当前采用的阅读图编号，空值表示该页尚未配图","uuid","否","是",null],["purpose","固定为 reading，限制本页只能引用阅读图","text","否","否","'reading'::text"],["scene","场景布局与机位信息，同场景自动参考时用于匹配","text","否","是",null]]},
+{"name":"pending_cleanup","note":"等待回收的文件、暂存对象或备份记录","kind":"表","cols":[["asset_id","待回收文件编号，处理备份撤销时使用清理回执编号","uuid","是","否",null],["cleanup_id","对应的删书回执编号，普通文件回收时可为空","uuid","否","是",null],["work_id","待清理对象所属作品的原编号","uuid","否","是",null],["staged","是否属于模型输出暂存区","boolean","否","否","false"],["retry_at","下次可以尝试清理的时间","timestamp with time zone","否","否","now()"],["source_work_id","复制未完成时保留的来源作品编号","uuid","否","是",null],["backup","是否需要从受控备份中撤销该作品","boolean","否","否","false"],["failures","清理失败次数，用于计算重试间隔","integer","否","否","0"],["first_deleted_at","首次完成远端删除的时间，供延迟复查使用","timestamp with time zone","否","是",null]]},
+{"name":"picture_books","note":"绘本的原稿、创作设置、阅读进度及导出方案","kind":"表","cols":[["work_id","所属作品编号，一件绘本作品对应一条设置记录","uuid","是","否",null],["kind","固定为 book，确保关联的是绘本作品","text","否","否","'book'::text"],["style","发送给绘图服务的画风描述","text","否","否",null],["story","独立保存的故事原文，可能与逐页共读稿不同","text","否","是",null],["characters","主要角色的外观与一致性要求","text","否","是",null],["frame","基础画幅，landscape 横版、portrait 竖版、square 方形","text","否","是",null],["reading_page","作者最近阅读的正文页码，从 1 开始","integer","否","是",null],["image_model","绘本已采用或最近绘制插画的模型代码","text","否","是",null],["options","分镜、画幅与绘图设置，含书稿标记、分页断点和角色参考图编号","jsonb","否","否","'{}'::jsonb"],["portrait","作者上传并缩小的角色参考图，保存为 PNG 数据地址","text","否","是",null],["read_at","最近一次保存阅读进度的时间","timestamp with time zone","否","是",null],["scratch","本书稿尚未提交的编辑内容、修订号与同步令牌","jsonb","否","否","'{}'::jsonb"],["formats","本书的浮字位置和导出方案，含封面、附页及发布文案","jsonb","否","否","'{}'::jsonb"]]},
+{"name":"private_messages","note":"作者私有的文字请求与模型回复","kind":"表","cols":[["attempt_id","对应文字请求的账本尝试编号","uuid","是","否",null],["library_id","对话或分镜所在书库编号","uuid","否","否",null],["actor_id","文字内容所属作者账号编号","uuid","否","否",null],["work_id","关联的作品编号，独立对话或未归档的分镜可为空","uuid","否","是",null],["created_at","保存回复的时间","timestamp with time zone","否","否","now()"],["question","作者提交的文字指令，含私人内容","text","否","否",null],["answer","模型结构化回复，可能包含故事、分镜和改写结果","jsonb","否","否",null],["thread_id","个人对话编号，独立的分镜与写作请求可为空","uuid","否","是",null]]},
+{"name":"relay_models","note":"按能力配置的中转模型，与模型目录和成员授权关联","kind":"表","cols":[["code","授权与使用记录引用的模型版本代号","text","是","否",null],["service_id","所属中转服务编号","uuid","否","否",null],["model_id","中转服务识别的外部模型名称","text","否","否",null],["estimate_fen","每次调用预留的分值，零表示不启用金额预算","integer","否","否","0"],["options","模型能力专属参数，如推理深度或默认画质","jsonb","否","否","'{}'::jsonb"]]},
+{"name":"relay_services","note":"中转服务连接，多个模型共用一份加密凭据","kind":"表","cols":[["id","中转服务编号","uuid","是","否","uuidv7()"],["name","管理员设置的服务名称","text","否","否",null],["base_url","规范化的 HTTPS 接口前缀","text","否","否",null],["protocol","中转协议适配器名称","text","否","否","'openai'::text"],["encrypted_key","绑定本服务和接口前缀的加密密钥，解密材料不入库","bytea","否","否",null],["revision","服务编辑版本，防止跨页面覆盖","integer","否","否","1"]]},
+{"name":"release_control","note":"当前服务的读写与模型派发模式","kind":"表","cols":[["singleton","固定为真，保证全表只有一条模式记录","boolean","是","否","true"],["mode","运行模式，readonly 只读、paused 暂停新任务、active 正常","text","否","否",null],["changed_at","最近一次切换运行模式的时间","timestamp with time zone","否","否","now()"]]},
+{"name":"save_receipts","note":"存稿与成书操作的回执，供网络重试时复用","kind":"表","cols":[["library_id","发起操作的书库编号","uuid","是","否",null],["actor_id","发起操作的账号编号","uuid","是","否",null],["operation_id","客户端生成的操作号，同一操作重试时保持不变","uuid","是","否",null],["fingerprint","请求参数摘要，用于拒绝同一操作号提交不同内容","text","否","是",null],["work_id","保存成功的作品编号，删书后清空以阻止迟到请求重新建书","uuid","否","是",null],["revision","保存成功时返回的修订号，删书后清空","integer","否","是",null]]},
+{"name":"sessions","note":"账号在某个书库的登录会话","kind":"表","cols":[["id","会话记录编号，供查看和退出指定设备使用","uuid","是","否","uuidv7()"],["digest","登录令牌的摘要，请勿分享","text","否","否",null],["library_id","本次登录选定的书库编号","uuid","否","否",null],["user_id","本次登录的账号编号","uuid","否","否",null],["issued_at","会话签发时间，用于计算最长有效期","timestamp with time zone","否","否","now()"],["active_at","最近一次记录的会话活动时间，用于判定空闲超时","timestamp with time zone","否","否","now()"]]},
+{"name":"throttles","note":"登录、激活等操作的限流计数","kind":"表","cols":[["key","限流对象的摘要，同一对象共用一个计数窗口","text","是","否",null],["attempts","当前窗口内已记录的尝试次数","integer","否","否",null],["expires_at","当前计数窗口结束时间","timestamp with time zone","否","否",null]]},
+{"name":"usage_ledger","note":"模型请求用量与费用账本，每次尝试一条","kind":"表","cols":[["attempt_id","模型请求尝试编号，重试计费和核账均按此编号区分","uuid","是","否","uuidv7()"],["library_id","扣减额度的书库编号","uuid","否","否",null],["actor_id","使用额度的账号编号","uuid","否","否",null],["item_id","关联的绘图页任务编号，文字请求或任务已删除时可为空","uuid","否","是",null],["usage_day","按北京时间计算的额度归属日期","date","否","否","((now() AT TIME ZONE 'Asia/Shanghai'::text))::date"],["state","结算状态，reserved 已预留、settled 已结算、review 待核账、released 已释放","text","否","否",null],["kind","请求类型，image 为绘图，text 为文字","text","否","否","'image'::text"],["model","此次请求使用的模型代码","text","否","否","'mock'::text"],["model_version","此次请求使用的模型版本","text","否","否","'local-1'::text"],["estimate_fen","派发时记录的模型预算预留，单位为分，零表示未开启预算","integer","否","否","0"],["actual_fen","中转返回或管理员核实的实际费用，单位为分，未知费用保留为空","integer","否","是",null],["sent_at","服务端登记的模型请求派发时间","timestamp with time zone","否","是",null],["operation_id","文字请求的客户端操作号，重复请求可据此查回结果","uuid","否","是",null],["fingerprint","文字请求的参数摘要，防止同一操作号被用于不同请求","text","否","是",null],["total_tokens","服务返回的本次请求总 Token 数，缺少完整用量时为空","integer","否","是",null]]},
+{"name":"worker_state","note":"后台工作进程最近一次心跳与调度限制","kind":"表","cols":[["singleton","固定为真，保证全表只有一条运行状态","boolean","是","否","true"],["checked_at","最近一次检查存储与磁盘的时间","timestamp with time zone","否","是",null],["free_bytes","探测到的可用磁盘空间，单位为字节","bigint","否","是",null],["disk_issue","磁盘问题，disk 表示空间不足，unavailable 表示探测失败","text","否","是",null],["model_retry_at","模型限流后允许再次派发请求的时间","timestamp with time zone","否","是",null]]},
+{"name":"works","note":"作品主表，书稿和成书共用同一作品编号","kind":"表","cols":[["id","作品编号，关联绘本设置、书页、资产和任务","uuid","是","否","uuidv7()"],["library_id","作品所属书库编号","uuid","否","否",null],["owner_id","作品作者账号编号，必须是该书库成员","uuid","否","否",null],["kind","作品类型，book 表示绘本","text","否","否",null],["title","作品名称，允许不同作品重名","text","否","否",null],["revision","当前修订号，提交修改时核对以防覆盖其他设备的编辑","integer","否","否","1"],["confirmed","作者是否已确认当前版本为成品","boolean","否","否","false"],["sample","是否为可复用设置的样品，只有确认的成品可设为样品","boolean","否","否","false"],["updated_at","最近一次记录的作品更新时间，用于书架排序","timestamp with time zone","否","否","now()"],["created_at","作品创建时间","timestamp with time zone","否","否","now()"]]}],"links":[{"src":"account_recovery","dst":"accounts","rule":"FOREIGN KEY (user_id) REFERENCES accounts(id)"},
+{"src":"assets","dst":"assets","rule":"FOREIGN KEY (work_id, original_id, original_purpose) REFERENCES assets(work_id, id, purpose)"},
+{"src":"assets","dst":"works","rule":"FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE"},
+{"src":"audit_events","dst":"accounts","rule":"FOREIGN KEY (actor_id) REFERENCES accounts(id)"},
+{"src":"audit_events","dst":"libraries","rule":"FOREIGN KEY (library_id) REFERENCES libraries(id)"},
+{"src":"book_versions","dst":"works","rule":"FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE"},
+{"src":"cleanups","dst":"memberships","rule":"FOREIGN KEY (library_id, requester) REFERENCES memberships(library_id, user_id)"},
+{"src":"drawing_records","dst":"usage_ledger","rule":"FOREIGN KEY (attempt_id) REFERENCES usage_ledger(attempt_id)"},
+{"src":"drawing_records","dst":"works","rule":"FOREIGN KEY (work_id) REFERENCES works(id) ON DELETE CASCADE"},
+{"src":"export_pages","dst":"assets","rule":"FOREIGN KEY (work_id, reading_id, purpose) REFERENCES assets(work_id, id, purpose)"},
+{"src":"export_pages","dst":"exports","rule":"FOREIGN KEY (work_id, export_id) REFERENCES exports(work_id, id) ON DELETE CASCADE"},
+{"src":"exports","dst":"works","rule":"FOREIGN KEY (library_id, work_id, actor_id) REFERENCES works(library_id, id, owner_id) ON DELETE CASCADE"},
+{"src":"invitations","dst":"libraries","rule":"FOREIGN KEY (library_id) REFERENCES libraries(id)"},
+{"src":"invitations","dst":"memberships","rule":"FOREIGN KEY (library_id, user_id) REFERENCES memberships(library_id, user_id)"},
+{"src":"job_items","dst":"jobs","rule":"FOREIGN KEY (library_id, actor_id, job_id) REFERENCES jobs(library_id, actor_id, id) ON DELETE CASCADE"},
+{"src":"jobs","dst":"works","rule":"FOREIGN KEY (library_id, work_id, actor_id) REFERENCES works(library_id, id, owner_id) ON DELETE CASCADE"},
+{"src":"memberships","dst":"accounts","rule":"FOREIGN KEY (user_id) REFERENCES accounts(id)"},
+{"src":"memberships","dst":"libraries","rule":"FOREIGN KEY (library_id) REFERENCES libraries(id)"},
+{"src":"page_trials","dst":"assets","rule":"FOREIGN KEY (work_id, reading_id, purpose) REFERENCES assets(work_id, id, purpose) ON DELETE CASCADE"},
+{"src":"page_trials","dst":"pages","rule":"FOREIGN KEY (work_id, num) REFERENCES pages(work_id, num) ON DELETE CASCADE"},
+{"src":"pages","dst":"assets","rule":"FOREIGN KEY (work_id, reading_id, purpose) REFERENCES assets(work_id, id, purpose)"},
+{"src":"pages","dst":"picture_books","rule":"FOREIGN KEY (work_id) REFERENCES picture_books(work_id) ON DELETE CASCADE"},
+{"src":"pending_cleanup","dst":"cleanups","rule":"FOREIGN KEY (cleanup_id) REFERENCES cleanups(id)"},
+{"src":"picture_books","dst":"works","rule":"FOREIGN KEY (work_id, kind) REFERENCES works(id, kind) ON DELETE CASCADE"},
+{"src":"private_messages","dst":"memberships","rule":"FOREIGN KEY (library_id, actor_id) REFERENCES memberships(library_id, user_id)"},
+{"src":"private_messages","dst":"usage_ledger","rule":"FOREIGN KEY (attempt_id) REFERENCES usage_ledger(attempt_id)"},
+{"src":"private_messages","dst":"works","rule":"FOREIGN KEY (library_id, work_id, actor_id) REFERENCES works(library_id, id, owner_id) ON DELETE CASCADE"},
+{"src":"relay_models","dst":"model_catalog","rule":"FOREIGN KEY (code) REFERENCES model_catalog(code) ON DELETE CASCADE"},
+{"src":"relay_models","dst":"relay_services","rule":"FOREIGN KEY (service_id) REFERENCES relay_services(id)"},
+{"src":"save_receipts","dst":"memberships","rule":"FOREIGN KEY (library_id, actor_id) REFERENCES memberships(library_id, user_id)"},
+{"src":"save_receipts","dst":"works","rule":"FOREIGN KEY (library_id, work_id, actor_id) REFERENCES works(library_id, id, owner_id)"},
+{"src":"sessions","dst":"memberships","rule":"FOREIGN KEY (library_id, user_id) REFERENCES memberships(library_id, user_id)"},
+{"src":"usage_ledger","dst":"job_items","rule":"FOREIGN KEY (library_id, actor_id, item_id) REFERENCES job_items(library_id, actor_id, id) ON DELETE SET NULL (item_id)"},
+{"src":"usage_ledger","dst":"memberships","rule":"FOREIGN KEY (library_id, actor_id) REFERENCES memberships(library_id, user_id)"},
+{"src":"works","dst":"memberships","rule":"FOREIGN KEY (library_id, owner_id) REFERENCES memberships(library_id, user_id)"}]}</script>
+<script>
+const {objects,links,version}=JSON.parse(document.querySelector('#schema').textContent)
+const groups={
+  '创作与阅读':'works picture_books pages assets page_trials book_versions save_receipts',
+  '绘图与用量':'jobs job_items usage_ledger drawing_records private_messages model_catalog model_settings',
+  '账号与书库':'accounts libraries memberships invitations sessions account_recovery throttles audit_events',
+  '导出与清理':'exports export_pages cleanups pending_cleanup',
+  '运行与备份':'backup_runs backup_binding release_control worker_state migrations',
+  '查询视图':'data_dictionary book_overview dispatch_status'
+}
+const $=s=>document.querySelector(s)
+const find=name=>objects.find(t=>t.name===name)
+const current=()=>find(location.hash.slice(1))||find('works')
+const el=(tag,parent,text,cls)=>{
+  const e=document.createElement(tag)
+  if(text!=null)e.textContent=text
+  if(cls)e.className=cls
+  parent.append(e)
+  return e
+}
+const tableCount=objects.filter(t=>t.kind==='表').length
+$('#stats').textContent='迁移 '+version.slice(0,3)+'  ·  '+tableCount+' 张表  ·  '+(objects.length-tableCount)+' 个视图  ·  '+links.length+' 条外键'
+function menu(){
+  const nav=$('nav'),select=$('#quick'),q=$('#find').value.trim().toLowerCase()
+  nav.replaceChildren()
+  select.replaceChildren()
+  el('option',select,'选择表或视图').value=''
+  for(const [label,list] of Object.entries(groups)){
+    const hits=list.split(' ').map(find).filter(t=>[t.name,t.note,...t.cols.flat()].join(' ').toLowerCase().includes(q))
+    if(!hits.length)continue
+    el('b',nav,label)
+    for(const t of hits){
+      const a=el('a',nav)
+      a.href='#'+t.name
+      if(t===current())a.setAttribute('aria-current','page')
+      el('code',a,t.name)
+      el('small',a,t.note)
+      el('option',select,t.name+' · '+t.note).value=t.name
+    }
+  }
+  if(!nav.children.length){
+    el('small',nav,'没有匹配的字段或表')
+    select.options[0].text='没有匹配项'
+  }
+  if([...select.options].some(o=>o.value===current().name))select.value=current().name
+}
+const keyCols=link=>link.rule.match(/FOREIGN KEY \(([^)]+)\)/)[1].split(', ')
+function connect(){
+  const lines=$('#diagram g'),map=$('.map').getBoundingClientRect()
+  lines.replaceChildren()
+  if(innerWidth<=640)return
+  const focus=$('.node').getBoundingClientRect()
+  for(const box of ['#parents','#children']){
+    const children=document.querySelectorAll(box+' a')
+    children.forEach((item,i)=>{
+      const card=item.getBoundingClientRect()
+      const left=box==='#parents'
+      const start=(left?focus.left:card.left)-map.left
+      const end=(left?card.right:focus.right)-map.left+1
+      const mid=end+(start-end)/2
+      const tip=focus.top-map.top+focus.height*(i+1)/(children.length+1)
+      const target=card.top-map.top+card.height/2
+      const y1=left?tip:target,y2=left?target:tip
+      const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+      path.setAttribute('d','M'+start+' '+y1+' C'+mid+' '+y1+' '+mid+' '+y2+' '+end+' '+y2)
+      lines.append(path)
+    })
+  }
+}
+function render(){
+  const t=current()
+  menu()
+  $('#name').textContent=t.name
+  $('#focus').textContent=t.name
+  $('#subtitle').textContent=t.note
+  const outgoing=links.filter(l=>l.src===t.name),incoming=links.filter(l=>l.dst===t.name)
+  const related=links.filter(l=>l.src===t.name||l.dst===t.name)
+  const pk=t.cols.filter(c=>c[3]==='是').map(c=>c[0])
+  $('#meta').textContent=t.kind+'  ·  '+t.cols.length+' 个字段'+(pk.length?'  ·  主键 '+pk.join(' + '):'')
+  for(const [box,label,items,key] of [['#parents','本表引用',outgoing,'dst'],['#children','引用本表',incoming,'src']]){
+    const col=$(box)
+    col.replaceChildren()
+    el('small',col,label+' · '+items.length)
+    for(const item of items){
+      const a=el('a',col,null,'edge')
+      a.href='#'+item[key]
+      el('code',a,item[key])
+      el('span',a,find(item[key]).note.split('，')[0])
+      el('small',a,(item.src===item.dst?'自关联 · ':'')+keyCols(item).join(' + '))
+    }
+  }
+  $('.map').hidden=!related.length
+  $('.map').style.display=related.length?'':'none'
+  $('#notice').textContent=related.length?'点表名可查看关联表。卡片下方列出引用方的外键字段。':'该对象没有直接外键。'
+  $('details').hidden=!related.length
+  $('details').open=false
+  $('#rules').replaceChildren()
+  for(const link of related)el('code',$('#rules'),link.src+' · '+link.rule)
+  connect()
+  const body=$('tbody')
+  body.replaceChildren()
+  for(const [name,note,type,primary,nullable,expression] of t.cols){
+    const tr=el('tr',body),cell=el('td',tr)
+    el('code',cell,name)
+    const tags=el('div',cell)
+    if(primary==='是')el('span',tags,'主键','tag')
+    if(outgoing.some(l=>keyCols(l).includes(name)))el('span',tags,'外键','tag fk')
+    el('td',tr,note)
+    el('td',tr,type)
+    el('td',tr,nullable==null?'—':nullable==='是'?'可空':'必填')
+    el('code',el('td',tr),expression||'—')
+  }
+}
+$('#find').oninput=menu
+$('#find').onkeydown=e=>{if(e.key==='Enter')$('nav a')?.click()}
+$('#quick').onchange=e=>{if(e.target.value)location.hash=e.target.value}
+window.onhashchange=()=>{$('#find').value='';render();window.scrollTo(0,0)}
+new ResizeObserver(connect).observe($('.map'))
+render()
+</script>
+</html>

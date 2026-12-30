@@ -60,6 +60,16 @@ export function imagePayload(input:unknown) {
   return bytes
 }
 
+// 优先采用中转报告的总量。只返回一侧或类型不正确时不推算总数。
+export function tokenCount(doc:unknown){
+  const usage=(doc as {usage?:Record<string,unknown>})?.usage
+  const count=(n:unknown):n is number=>typeof n==='number'&&Number.isInteger(n)&&n>=0&&n<=2147483647
+  if(!usage)return
+  if(count(usage.total_tokens))return usage.total_tokens
+  for(const [input,output] of [[usage.prompt_tokens,usage.completion_tokens],[usage.input_tokens,usage.output_tokens]])
+    if(count(input)&&count(output)&&count(input+output))return input+output
+}
+
 export function fee(doc:unknown){
   const value=(doc as {usage?:{cost_fen?:unknown}})?.usage?.cost_fen
   return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=10000000?value:null

@@ -1,3 +1,4 @@
+import {preference,changePreference} from './accountPreferences'
 import {useEffect,useState} from 'react'
 import {api,type Service,type Home,type Drawing} from '../api'
 import {formatFromSize,formats} from '../../../shared/bookFormat'
@@ -9,9 +10,10 @@ export type TextChoice={textProvider:string;textModel:string;effort:string}
 type Scope='chat'|'plan'|'write'
 const prefix='picture-book:family:'
 function read<T>(name:string):T|undefined{
-  try{return JSON.parse(localStorage.getItem(prefix+name)||'null')??undefined}catch{return undefined}
+  try{return preference(name,()=>JSON.parse(localStorage.getItem(prefix+name)||'null'))??undefined}catch{return undefined}
 }
 function save(name:string,value:unknown){
+  if(!name.startsWith('catalog|')&&changePreference(name,value))return
   try{localStorage.setItem(prefix+name,JSON.stringify(value))}catch{/* 浏览器禁用存储时本次仍可操作 */}
 }
 export function age(data:Home){

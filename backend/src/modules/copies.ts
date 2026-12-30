@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { hash,type Query } from '../adapters/db.js'
 import { audit,current,found,id,revision,type Actor } from './common.js'
@@ -38,12 +37,11 @@ export async function copyImage(q:Query,a:Actor,key:string,input:unknown) {
   await idle(q,target)
   current(await q.one('SELECT 1 FROM pages WHERE work_id=$1 AND num=$2 AND reading_id IS NULL',target,b.page))
   await checkQueue(q,a.library,1)
-  const job=randomUUID()
-  await q.exec(`INSERT INTO jobs(id,library_id,actor_id,work_id,operation_id,fingerprint,revision,model,state)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,'copy','active')`,job,a.library,a.user,target,b.operation,fingerprint,b.revision)
-  await q.exec(`INSERT INTO job_items(id,library_id,actor_id,job_id,num,state,copy_from,original_id)
-    VALUES ($1,$2,$3,$4,$5,'queued',$6,$7)`,randomUUID(),a.library,a.user,job,b.page,b.reading,
-    source.original_id?randomUUID():null)
+  const job=await q.insertId(`INSERT INTO jobs(library_id,actor_id,work_id,operation_id,fingerprint,revision,model,state)
+    VALUES ($1,$2,$3,$4,$5,$6,'copy','active') RETURNING id`,a.library,a.user,target,b.operation,fingerprint,b.revision)
+  await q.exec(`INSERT INTO job_items(library_id,actor_id,job_id,num,state,copy_from,original_id)
+    VALUES ($1,$2,$3,$4,'queued',$5,CASE WHEN $6 THEN uuidv7() END)`,a.library,a.user,job,b.page,b.reading,
+    !!source.original_id)
   await audit(q,a,'image.copy',job)
   return {id:job}
 }

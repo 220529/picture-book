@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { hash,type Query } from '../adapters/db.js'
 import { excludeMember } from '../adapters/backup.js'
@@ -44,16 +43,14 @@ export async function enqueue(q:Query,a:Actor,key:string,input:unknown) {
   current(todo.length)
   await checkQueue(q,a.library,todo.length)
   await checkBudget(q,a,'image',todo.length,profile.fen)
-  const job=randomUUID()
-  await q.exec(`INSERT INTO jobs(id,library_id,actor_id,work_id,operation_id,fingerprint,revision,model,state,trial,model_version,character_id,complete_redraw,use_portrait,use_scenes)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$11,$12,$13,$14)`,job,a.library,a.user,row.id,b.operation,fingerprint,
+  const job=await q.insertId(`INSERT INTO jobs(library_id,actor_id,work_id,operation_id,fingerprint,revision,model,state,trial,model_version,character_id,complete_redraw,use_portrait,use_scenes)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13) RETURNING id`,a.library,a.user,row.id,b.operation,fingerprint,
     b.revision,profile.code,!!b.trial,profile.version,b.character,!!b.redrawAll,!!b.portrait,b.scenes!==false)
   for(const page of todo) {
-    const item=randomUUID()
-    await q.exec(`INSERT INTO job_items(id,library_id,actor_id,job_id,num,state) VALUES ($1,$2,$3,$4,$5,'queued')`,
-      item,a.library,a.user,job,page.num)
-    await q.exec(`INSERT INTO usage_ledger(attempt_id,library_id,actor_id,item_id,state,model,model_version,estimate_fen)
-      VALUES ($1,$2,$3,$4,'reserved',$5,$6,$7)`,randomUUID(),a.library,a.user,item,profile.code,profile.version,profile.fen)
+    await q.exec(`WITH item AS (
+      INSERT INTO job_items(library_id,actor_id,job_id,num,state) VALUES ($1,$2,$3,$4,'queued') RETURNING id
+    ) INSERT INTO usage_ledger(library_id,actor_id,item_id,state,model,model_version,estimate_fen)
+      SELECT $1,$2,id,'reserved',$5,$6,$7 FROM item`,a.library,a.user,job,page.num,profile.code,profile.version,profile.fen)
   }
   await audit(q,a,'job.submit',job)
   return {id:job}
@@ -123,13 +120,13 @@ export async function review(q:Query,a:Actor,key:string,input:unknown) {
   manage(a)
   const {charged,actualFen}=z.strictObject({charged:z.boolean(),actualFen:z.number().int().min(0).max(10000000).optional()}).parse(input)
   const attempt=id.parse(key)
-  const entry=found(await q.one(`SELECT u.item_id,u.estimate_fen,i.job_id,j.work_id FROM usage_ledger u
+  const entry=found(await q.one(`SELECT u.item_id,u.estimate_fen,u.model,i.job_id,j.work_id FROM usage_ledger u
     LEFT JOIN job_items i ON u.item_id=i.id LEFT JOIN jobs j ON i.job_id=j.id
     WHERE u.attempt_id=$1 AND u.library_id=$2 AND u.state='review'`,attempt,a.library))
   if(entry.work_id)await q.one('SELECT id FROM works WHERE id=$1 FOR UPDATE',entry.work_id)
   requireThat(!charged||!entry.estimate_fen||actualFen!==undefined,400,'请核对实际费用')
   current(await q.exec("UPDATE usage_ledger SET state=$1,actual_fen=$3 WHERE attempt_id=$2 AND state='review'",
-    charged?'settled':'released',attempt,charged?(actualFen??0):0))
+    charged?'settled':'released',attempt,charged?(actualFen??(entry.model.startsWith('relay-')?null:0)):0))
   if(entry.item_id&&await q.exec("UPDATE job_items SET state='cancelled' WHERE id=$1 AND state='review'",entry.item_id))
     await conclude(q,entry.job_id)
   await audit(q,a,charged?'review.charged':'review.free',attempt)
@@ -137,5 +134,5 @@ export async function review(q:Query,a:Actor,key:string,input:unknown) {
 }
 export async function pending(q:Query,a:Actor) {
   requireThat(a.role==='admin',403)
-  return q.rows("SELECT attempt_id,usage_day::text,model,estimate_fen FROM usage_ledger WHERE library_id=$1 AND state='review'",a.library)
+  return q.rows("SELECT attempt_id,usage_day::text,model,model_version,estimate_fen FROM usage_ledger WHERE library_id=$1 AND state='review'",a.library)
 }

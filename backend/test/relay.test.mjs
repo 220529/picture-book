@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import {randomUUID as id} from 'node:crypto'
 import {EventEmitter} from 'node:events'
 import https from 'node:https'
+import dns from 'node:dns/promises'
+import {listModels} from '../dist/modules/relays.js'
 import {Readable} from 'node:stream'
 import {writeText,drawImage} from '../dist/adapters/relay.js'
 import {profiles} from '../dist/adapters/models.js'
@@ -35,11 +37,66 @@ function capture(t,replies){
   return sent
 }
 
+test('本机代理只接受明确授权的完整域名与纯虚拟地址，隔离环境始终拒绝',async t=>{
+  for(const name of ['PB_STAGE','PB_ALLOW_RELAYS','PB_DEV_RELAY_PROXY_HOSTS']){
+    const previous=process.env[name]
+    t.after(()=>{if(previous===undefined)delete process.env[name];else process.env[name]=previous})
+  }
+  const base='https://'+host
+  const doc={data:[{id:'qa/test'}]}
+  const sent=capture(t,[{doc}])
+  let addresses=['198.18.0.93']
+  t.mock.method(dns.Resolver.prototype,'resolve4',async()=>addresses)
+  process.env.PB_DEV_RELAY_PROXY_HOSTS=host
+  await assert.rejects(listModels({base,key}),/保留地址/)
+  process.env.PB_STAGE='development'
+  process.env.PB_ALLOW_RELAYS='yes'
+  for(const name of ['other.invalid','sub.'+host,'not'+host])
+    await assert.rejects(listModels({base:'https://'+name,key}),/代理虚拟地址/)
+  for(const ip of ['127.0.0.1','10.1.2.3','169.254.169.254','192.168.0.2','8.8.8.8']){
+    addresses=['198.18.0.93',ip]
+    await assert.rejects(listModels({base,key}),/非公网地址/)
+  }
+  assert.equal(sent.length,0)
+  addresses=['198.19.0.42','198.18.0.93']
+  assert.deepEqual(await listModels({base,key}),{models:['qa/test']})
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].hostname,addresses[0])
+  assert.equal(sent[0].servername,host)
+  assert.equal(sent[0].headers.host,host)
+  assert.equal(sent[0].path,'/v1/models')
+  assert.equal(sent[0].method,'GET')
+  assert.notEqual(sent[0].rejectUnauthorized,false)
+})
+
+test('模型列表按失败原因返回固定提示，不透传上游消息、凭据或原始错误',async t=>{
+  const target={base:'https://'+host,key}
+  let offline=true
+  t.mock.method(dns.Resolver.prototype,'resolve4',async()=>{
+    if(offline)throw Error(key)
+    return ['8.8.8.8']
+  })
+  const cases=[
+    ...[401,403,404,429,503].map(status=>[{status,doc:{message:key}},String(status)]),
+    [{status:302,doc:{}},'重定向'],
+    [{error:Object.assign(Error(key),{code:'CERT_HAS_EXPIRED'})},'HTTPS'],
+    [{error:Object.assign(Error(key),{code:'ETIMEDOUT'})},'超时'],
+    [{doc:{error:'oops'}},'data 数组'],
+    [{doc:{data:[{id:key}]}},'未收到有效']
+  ]
+  const sent=capture(t,cases.map(([reply])=>reply))
+  await assert.rejects(listModels(target),/DNS/)
+  offline=false
+  for(const [,message] of cases)await assert.rejects(listModels(target),e=>
+    e.status===502&&e.message.includes(message)&&!e.message.includes(key))
+  assert.equal(sent.length,cases.length)
+})
+
 test('兼容协议固定目标、尝试编号、文本上下文和费用，未同意时不派发',async t=>{
   const answer={answer:'纸船',pages:[]}
   const sent=capture(t,[{doc:{model:'text-qa',choices:[{message:{content:JSON.stringify(answer)}}],usage:{cost_fen:2}}}])
   const attempt=id(),input={task:'chat',story:'树下',count:1,instruction:'下一段'},context=['湖边']
-  assert.deepEqual(await writeText(text,attempt,input,context),{result:answer,actual:2})
+  assert.deepEqual(await writeText(text,attempt,input,context),{result:answer,actual:2,tokens:undefined})
   const req=sent[0]
   assert.equal(req.hostname,ip)
   assert.equal(req.servername,host)

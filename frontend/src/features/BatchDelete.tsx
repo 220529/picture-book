@@ -23,7 +23,7 @@ export function BatchDelete({books,ids,select,close,refresh}:Props){
           <div className="hint">{bookTime(b.created)} · {b.total} 幅</div>
         </li>)}</ul>
       </>,
-      okText:isOnline()?'永久删除':'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},autoFocusButton:'cancel'
+      okText:isOnline()?'永久删除':'移入废纸篓',cancelText:'取消',okButtonProps:{danger:true},focusable:{autoFocusButton:'cancel'}
     }))return
     setBusy(true)
     try{

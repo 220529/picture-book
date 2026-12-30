@@ -1,6 +1,7 @@
 import {z} from 'zod'
 import {hash,type Query} from '../adapters/db.js'
 import {audit,current,found,id,requireThat,revision,type Actor} from './common.js'
+import {snapshot} from './versions.js'
 import {idle,own,prune} from './works.js'
 import {modelCode,permitted} from './models.js'
 import {enqueue} from './generation.js'
@@ -21,8 +22,8 @@ export async function options(q:Query,a:Actor,key:string,input:unknown){
 }
 
 export async function publish(q:Query,a:Actor,key:string,input:unknown){
-  const b=z.strictObject({revision,operation:id,title:z.string().trim().min(1).max(120),
-    model:modelCode.optional(),confirmFen:z.number().int().nonnegative().optional(),draw:z.boolean(),
+  const b=z.strictObject({revision,operation:id,scratchToken:id.optional(),title:z.string().trim().min(1).max(120),
+    model:modelCode.optional(),confirmFen:z.number().int().nonnegative().optional(),draw:z.boolean(),scenes:z.boolean().optional(),
     adopted:z.array(id).max(48)}).parse(input)
   await q.exec('SELECT 1 FROM libraries WHERE id=$1 FOR UPDATE',a.library)
   const row=await own(q,a,key)
@@ -31,18 +32,19 @@ export async function publish(q:Query,a:Actor,key:string,input:unknown){
   if(prior){current(prior.fingerprint===hash(fingerprint)&&prior.work_id===row.id);return {id:row.id}}
   current(row.revision===b.revision)
   await idle(q,row.id)
-  const settings=found(await q.one('SELECT options FROM picture_books WHERE work_id=$1',row.id))
+  const settings=found(await q.one('SELECT options,scratch FROM picture_books WHERE work_id=$1',row.id))
   current(settings.options.manuscript===true)
+  requireThat(!settings.scratch.payload||settings.scratch.token===b.scratchToken,409,'有未确认的修改，请打开书稿核对后再生成')
   const pages=await q.rows('SELECT reading_id FROM pages WHERE work_id=$1',row.id)
   const chosen=pages.filter(p=>p.reading_id)
   current(chosen.length===b.adopted.length&&chosen.every(p=>b.adopted.includes(p.reading_id)))
   if(chosen.length)current(row.image_model===b.model)
-  await q.exec("UPDATE picture_books SET options=(options-'manuscript')||$2::jsonb WHERE work_id=$1",row.id,JSON.stringify({model:b.model}))
+  await q.exec("UPDATE picture_books SET scratch='{}',options=(options-'manuscript')||$2::jsonb WHERE work_id=$1",row.id,JSON.stringify({model:b.model}))
   await q.exec('UPDATE works SET title=$2,revision=revision+1,updated_at=now() WHERE id=$1',row.id,b.title)
   await q.exec('DELETE FROM page_trials WHERE work_id=$1',row.id)
   await prune(q,row.id)
   if(b.draw&&chosen.length<pages.length)await enqueue(q,a,row.id,{operation:b.operation,revision:b.revision+1,model:b.model,
-    confirmFen:b.confirmFen,character:settings.options.reference,portrait:true})
+    confirmFen:b.confirmFen,character:settings.options.reference,portrait:true,scenes:b.scenes})
   await q.exec('INSERT INTO save_receipts(library_id,actor_id,operation_id,fingerprint,work_id,revision) VALUES ($1,$2,$3,$4,$5,$6)',
     a.library,a.user,b.operation,hash(fingerprint),row.id,b.revision+1)
   await audit(q,a,'book.publish',row.id)
@@ -96,8 +98,10 @@ export async function edit(q:Query,a:Actor,key:string,input:unknown){
   const row=await own(q,a,key)
   current(row.revision===b.revision)
   await idle(q,row.id)
+  await snapshot(q,row.id,'修改单页前')
   current(await q.exec('UPDATE pages SET body=$3,prompt=$4 WHERE work_id=$1 AND num=$2',row.id,b.page,b.body,b.prompt))
   await q.exec('UPDATE works SET revision=revision+1,updated_at=now(),confirmed=false,sample=false WHERE id=$1',row.id)
+  await prune(q,row.id)
   await audit(q,a,'book.page',row.id)
   return {revision:row.revision+1}
 }

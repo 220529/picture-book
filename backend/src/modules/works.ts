@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { hash,type Query } from '../adapters/db.js'
+import {snapshot} from './versions.js'
 import { permitted,modelCode } from './models.js'
 import {presentation,portrait} from './presentation.js'
 import { excludeWork } from '../adapters/backup.js'
@@ -11,7 +12,7 @@ const page=z.strictObject({
   from:z.number().int().min(1).max(48).nullable().optional()
 })
 const book=z.strictObject({
-  planOperation:id.optional(),title:text(120),style:text(200),pages:z.array(page).min(1).max(48),
+  scratchToken:id.optional(),planOperation:id.optional(),title:text(120),style:text(200),pages:z.array(page).min(1).max(48),
   story:z.string().max(72000).optional(),characters:z.string().trim().max(2000).optional(),
   frame:z.enum(['landscape','portrait','square']).optional(),options:presentation.optional(),portrait:portrait.nullish()
 })
@@ -61,16 +62,19 @@ export async function detail(q:Query,a:Actor,key:string,result=false) {
   const row=await view(q,a,key)
   if(result)current(row.confirmed)
   const privateDraft=row.editable&&!result
-  const settings=privateDraft?await q.one(`SELECT story,image_model,options,portrait,coalesce(characters,'') AS characters,
+  const settings=privateDraft?await q.one(`SELECT story,image_model,options,portrait,formats,coalesce(characters,'') AS characters,
     coalesce(reading_page,1) AS position
     FROM picture_books WHERE work_id=$1`,row.id):undefined
   const pages=await q.rows(`SELECT p.num,p.body,p.reading_id,CASE WHEN $2 THEN p.prompt END AS prompt,
     CASE WHEN $2 THEN coalesce(p.scene,'') END AS scene,CASE WHEN $2 THEN t.reading_id END AS trial_id,
     CASE WHEN $2 THEN t.model END AS trial_model,
-    CASE WHEN $2 THEN u.model END AS drawn_by,CASE WHEN $2 THEN u.sent_at END AS drawn_at,
+    CASE WHEN $2 THEN coalesce(u.model,d.params->>'model') END AS drawn_by,
+    CASE WHEN $2 THEN coalesce(u.sent_at,d.created_at) END AS drawn_at,
     CASE WHEN $2 THEN r.bytes END AS reading_bytes,CASE WHEN $2 THEN o.bytes END AS original_bytes
     FROM pages p LEFT JOIN assets r ON p.reading_id=r.id LEFT JOIN assets o ON r.original_id=o.id
     LEFT JOIN page_trials t ON t.work_id=p.work_id AND t.num=p.num
+    LEFT JOIN LATERAL (SELECT params,created_at FROM drawing_records
+      WHERE $2 AND work_id=p.work_id AND reading_id=p.reading_id ORDER BY created_at DESC LIMIT 1) d ON TRUE
     LEFT JOIN usage_ledger u ON $2 AND u.item_id=p.reading_id AND u.actor_id=$3
     WHERE p.work_id=$1 ORDER BY p.num`,row.id,privateDraft,a.user)
   return {...row,...settings,pages}
@@ -106,6 +110,8 @@ export async function prune(q:Query,work:string) {
     DELETE FROM assets r WHERE r.work_id=$1 AND r.purpose='reading'
     AND NOT EXISTS (SELECT 1 FROM pages p WHERE p.reading_id=r.id)
     AND NOT EXISTS (SELECT 1 FROM page_trials t WHERE t.reading_id=r.id)
+    AND NOT EXISTS (SELECT 1 FROM book_versions v,jsonb_array_elements(v.snapshot->'pages') p
+      WHERE v.work_id=r.work_id AND p->>'reading_id'=r.id::text)
     AND NOT EXISTS (SELECT 1 FROM export_pages p WHERE p.reading_id=r.id) RETURNING id,original_id),
     originals AS (DELETE FROM assets WHERE work_id=$1 AND purpose='original'
       AND id IN (SELECT original_id FROM stale) RETURNING id)
@@ -138,6 +144,12 @@ export async function save(q:Query,a:Actor,input:unknown,target?:SaveTarget,oper
   let result
   if('style' in body){
     result=await persist(q,a,body,key)
+    if(body.scratchToken){
+      const cleared=JSON.stringify({token:randomUUID(),payload:null})
+      if(key)await q.exec("UPDATE picture_books SET scratch=$1 WHERE work_id=$2 AND scratch->>'token'=$3",cleared,key,body.scratchToken)
+      else await q.exec("UPDATE memberships SET scratch=$1 WHERE library_id=$2 AND user_id=$3 AND scratch->>'token'=$4",
+        cleared,a.library,a.user,body.scratchToken)
+    }
     // 分镜回执随书稿一起删除。只能关联本人尚未归档的分镜，不能移动对话或其他作品的记录。
     if(body.planOperation)current(await q.exec(`UPDATE private_messages m SET work_id=$4 FROM usage_ledger u
       WHERE u.attempt_id=m.attempt_id AND m.library_id=$1 AND m.actor_id=$2 AND u.operation_id=$3
@@ -158,13 +170,15 @@ export async function save(q:Query,a:Actor,input:unknown,target?:SaveTarget,oper
 }
 
 async function persist(q:Query,a:Actor,body:z.infer<typeof book>|z.infer<typeof update>,key?:string) {
-  const work=key?id.parse(key):randomUUID()
+  const work=key?id.parse(key):await q.insertId(
+    "INSERT INTO works(library_id,owner_id,kind,title) VALUES ($1,$2,'book',$3) RETURNING id",a.library,a.user,body.title)
   let rev=1
   const previousPages=new Map<number,{body:string;prompt:string;scene:string|null;reading_id:string|null}>()
   if(key) {
     const previous=await own(q,a,work)
     current('revision' in body && body.revision===previous.revision)
     await idle(q,work)
+    await snapshot(q,work,'修改分镜前')
     rev=previous.revision+1
     await q.exec(`UPDATE works SET title=$1,revision=$2,updated_at=now(),sample=false,confirmed=false
       WHERE id=$3`,body.title,rev,work)
@@ -183,8 +197,6 @@ async function persist(q:Query,a:Actor,body:z.infer<typeof book>|z.infer<typeof 
       reading_page=least(coalesce(reading_page,1),$6) WHERE work_id=$2`,
       body.style,work,body.story,characters,frame,body.pages.length)
   } else {
-    await q.exec("INSERT INTO works(id,library_id,owner_id,kind,title) VALUES ($1,$2,$3,'book',$4)",
-      work,a.library,a.user,body.title)
     await q.exec(`INSERT INTO picture_books(work_id,style,story,characters,frame)
       VALUES ($1,$2,$3,$4,$5)`,work,body.style,body.story,body.characters,body.frame)
   }
@@ -216,6 +228,8 @@ export async function adopt(q:Query,a:Actor,key:string,input:unknown) {
   current(model)
   current(await q.exec(`DELETE FROM page_trials WHERE work_id=$1 AND num=$2 AND reading_id=$3
     AND model=$4 AND model_version=$5`,row.id,b.page,b.reading,b.model,model?.version))
+  if(await q.one('SELECT 1 FROM pages WHERE work_id=$1 AND num=$2 AND reading_id IS NOT NULL',row.id,b.page))
+    await snapshot(q,row.id,'采用试画前')
   await q.exec('UPDATE pages SET reading_id=$3 WHERE work_id=$1 AND num=$2',row.id,b.page,b.reading)
   await q.exec(`UPDATE works SET confirmed=false,sample=false,updated_at=now(),revision=revision+1 WHERE id=$1`,row.id)
   await prune(q,row.id)
@@ -257,8 +271,8 @@ export async function removeBatch(q:Query,a:Actor,body:unknown){
 export async function remove(q:Query,a:Actor,key:string,rev:unknown) {
   const row=await own(q,a,key)
   current(row.revision===z.coerce.number().int().positive().parse(rev))
-  const cleanup=randomUUID()
-  await q.exec('INSERT INTO cleanups(id,library_id,requester,work_id) VALUES ($1,$2,$3,$4)',cleanup,a.library,a.user,row.id)
+  const cleanup=await q.insertId('INSERT INTO cleanups(library_id,requester,work_id) VALUES ($1,$2,$3) RETURNING id',
+    a.library,a.user,row.id)
   await q.exec('UPDATE pending_cleanup SET cleanup_id=$2 WHERE work_id=$1',row.id,cleanup)
   await q.exec(`INSERT INTO pending_cleanup(asset_id,cleanup_id)
     SELECT id,$2::uuid FROM assets WHERE work_id=$1

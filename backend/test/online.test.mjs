@@ -1,4 +1,6 @@
 import { test } from 'node:test'
+import {relayManagement} from './relay-management.mjs'
+import {checkDiagram} from './schema.mjs'
 import assert from 'node:assert/strict'
 import { createHash,randomUUID as id } from 'node:crypto'
 import { spawn } from 'node:child_process'
@@ -88,7 +90,26 @@ test('线上服务隔离集成',async t=>{
   })
   await migrate(db)
   await migrate(db)
-  assert.equal((await get('SELECT count(*)::int AS n FROM migrations')).n,17)
+  assert.equal((await get('SELECT count(*)::int AS n FROM migrations')).n,23)
+  await t.test('数据字典覆盖所有表和视图，按列解释联合主键及复合外键',async()=>{
+    const missing=await db.tx(q=>q.rows(`SELECT c.relname,a.attname FROM pg_class c
+      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+      LEFT JOIN data_dictionary d ON d."表名"=c.relname AND d."字段名"=a.attname
+      WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','v')
+        AND (coalesce(d."表说明",'') COLLATE "C" !~ '[一-龥]' OR coalesce(d."字段说明",'') COLLATE "C" !~ '[一-龥]')`))
+    assert.deepEqual(missing,[])
+    assert.deepEqual(await get(`SELECT array_agg("字段名"::text ORDER BY "序号") AS keys
+      FROM data_dictionary WHERE "表名"='pages' AND "主键"='是'`),{keys:['work_id','num']})
+    assert.equal((await get(`SELECT "外键指向" AS target FROM data_dictionary
+      WHERE "表名"='pages' AND "字段名"='reading_id'`)).target,'assets.id')
+    assert.equal((await get(`SELECT count(*)::int AS n FROM data_dictionary
+      WHERE "默认值或生成规则"='uuidv7()'`)).n,14)
+    assert.equal((await get(`SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname='public'
+      AND indexname IN ('usage_by_day','ledger_history')`)).n,2)
+    assert.equal(await get(`SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid
+      WHERE c.relnamespace='public'::regnamespace AND NOT i.indisvalid`),undefined)
+  })
+  await t.test('离线关系图与真实字段、主键、外键和删除规则一致',()=>db.tx(checkDiagram))
   const service=new Identity()
   const pendingLibrary=id(),pendingAdmin=id()
   await exec('INSERT INTO libraries(id,daily_images) VALUES ($1,100)',pendingLibrary)
@@ -169,6 +190,7 @@ test('线上服务隔离集成',async t=>{
   await bob.get('admin/works',403)
   await bob.post('works',{...draft,role:'admin'},400)
   const {id:bk}=await bob.post('works',draft,201)
+  for(const key of [buser.id,buser.session,bk])assert.equal(key[14],'7')
   await bob.post('works/'+bk+'/draws',command(),429)
   const library=(await get('SELECT library_id FROM memberships WHERE user_id=$1',author.id)).library_id
   assert.equal((await alice.get('usage')).rows[0].quota,20)
@@ -307,6 +329,8 @@ test('线上服务隔离集成',async t=>{
   const pending=await alice.post(free+'/draws',command(),202)
   const ticket=await db.tx(claim)
   assert.equal(ticket.job,pending.id)
+  for(const key of [ticket.job,ticket.id,ticket.original,ticket.attempt])assert.equal(key[14],'7')
+  assert.equal(ticket.lease[14],'4')
   await exec("UPDATE job_items SET lease_until=now()-interval '1 minute' WHERE id=$1",ticket.id)
   let extraCalls=0
   assert(await tick(db,files,()=>{extraCalls++;throw Error('不能重复绘图')}))
@@ -558,6 +582,10 @@ test('线上服务隔离集成',async t=>{
     const reading=await admin.get(path+'/images/'+next.id)
     assert.equal(PNG.sync.read(reading).width,480)
     assert.deepEqual(reading,readingImage(PNG.sync.read(original)))
+    await drain()
+    await admin.get(path+'/images/'+item.id,404)
+    assert.deepEqual(await admin.get(path+'/history/'+item.id),old)
+    await admin.remove(path,current.revision)
     await drain()
     for(const key of [item.id,item.original_id])await assert.rejects(files.get(key),{code:'ENOENT'})
   })
@@ -1180,6 +1208,8 @@ test('线上服务隔离集成',async t=>{
     await admin.remove(path,2)
     await drain()
   })
+  await t.test('中转服务密钥、权限、版本隔离、预算、测试与实际任务分流',sub=>
+    relayManagement(sub,{admin,creator:bob,manager,get,drain,single}))
   await t.test('文本分镜重复提交和私人对话隔离，管理员拒读，删除联动',async()=>{
     const creator=client()
     const code=(await admin.post('invites',{},201)).code
@@ -1285,6 +1315,89 @@ test('线上服务隔离集成',async t=>{
     await admin.post('writing',plan,409)
   })
 
+  await t.test('草稿按书库和作者隔离，重复写回、离线冲突、清空及偏好合并',async()=>{
+    const path='sync/drafts/new'
+    const body={base:null,token:id(),payload:{text:{title:'纸船',story:'PRIVATE-未提交',style:1}}}
+    const first=await bob.put(path,body)
+    assert.deepEqual(await bob.put(path,body),first)
+    assert.deepEqual(await bob.get(path),first)
+    assert.deepEqual(await admin.get(path),{})
+    await bob.put(path,{...body,token:id()},409)
+    await bob.put(path,{...body,payload:null},409)
+    await bob.put(path,{base:first.token,token:id(),payload:null})
+    await bob.put(path,body,409)
+    const device=client()
+    await device.post('login',adminData)
+    await device.get('me')
+    const race=await Promise.all([admin,device].map(tab=>fetch(server.origin+'/api/'+path,{
+      method:'PUT',headers:{...tab.copy(),origin:server.origin,'x-book-request':'1','content-type':'application/json'},
+      body:JSON.stringify({...body,token:id()})})))
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+    await Promise.all(race.map(r=>r.json()))
+    const winner=await device.get(path)
+    assert.deepEqual(await admin.get(path),winner)
+    await device.post('logout')
+    await bob.put('sync/defaults',{age:2})
+    await bob.put('sync/defaults',{art:{style:1}})
+    await bob.put('sync/defaults',{apiKey:'rejected'},400)
+    assert.deepEqual((await bob.get('me')).preferences,{age:2,art:{style:1}})
+    assert.deepEqual((await admin.get('me')).preferences,{})
+    const book=await bob.post('works',{...single,options:{manuscript:true}},201)
+    const edit='sync/drafts/'+book.id
+    await bob.put(edit,{...body,revision:1})
+    await admin.get(edit,404)
+    await bob.put(edit,{...body,revision:2},409)
+    await bob.post('works/'+book.id+'/publish',{operation:id(),revision:1,title:'旧页面',draw:false,adopted:[]},409)
+    assert.deepEqual((await bob.get(edit)).payload,body.payload)
+    await bob.remove('works/'+book.id,1)
+    await bob.get(edit,404)
+  })
+
+  let retained
+  await t.test('重画保留实际参数与旧图，逐页或整书回退校验版本，过期历史释放图片',async()=>{
+    const {path,item}=await submit()
+    await drain()
+    await admin.post(path+'/draws',{...command(2),redraw:{page:1,previous:item.id}},202)
+    await drain()
+    const now=await admin.get(path)
+    const {versions,drawings}=await admin.get(path+'/history')
+    assert.equal(versions.length,1)
+    assert.equal(versions[0].id[14],'7')
+    assert.equal(drawings.length,2)
+    assert.deepEqual(await get(`SELECT "总页数"::int AS total,"已配图页数"::int AS ready,"历史版本数"::int AS versions
+      FROM book_overview WHERE "作品编号"=$1`,now.id),{total:1,ready:1,versions:1})
+    await assert.rejects(exec(`INSERT INTO drawing_records(attempt_id,work_id,reading_id,num,params)
+      VALUES ($1,$2,$3,1,'{}')`,id(),now.id,id()),{code:'23503'})
+    await assert.rejects(exec(`UPDATE job_items SET num=0 WHERE id=$1`,item.id),{code:'23514'})
+    assert.equal(drawings[0].params.model,'mock')
+    assert.match(drawings[0].params.prompt,/PRIVATE-a/)
+    assert.equal(drawings[0].params.size,'960x640')
+    assert.deepEqual(await admin.get(path+'/history/'+item.id),await files.get(item.id))
+    await bob.get(path+'/history',404)
+    await bob.get(path+'/history/'+item.id,404)
+    const back={revision:now.revision,version:versions[0].id,images:[now.pages[0].reading_id],page:1}
+    await admin.post(path+'/restore',{...back,images:[null]},409)
+    const {revision}=await admin.post(path+'/restore',back)
+    await admin.post(path+'/restore',back,409)
+    assert.equal((await admin.get(path)).pages[0].reading_id,item.id)
+    for(let i=0;i<6;i++)await admin.put(path+'/page',{revision:revision+i,page:1,body:'新正文'+i,prompt:'水彩'})
+    const history=await admin.get(path+'/history')
+    assert.equal(history.versions.length,5)
+    await admin.get(path+'/history/'+now.pages[0].reading_id,404)
+    const reverted=await admin.post(path+'/restore',{revision:revision+6,version:history.versions[0].id,images:[item.id]})
+    assert.equal((await admin.get(path)).pages[0].body,'新正文4')
+    const positions={base:'auto',pages:{1:'bottom'}}
+    await admin.put(path+'/formats',{...reverted,positions})
+    await admin.put(path+'/formats',{...reverted,scheme:{layout:{format:{kind:'screen',width:1024,height:768},
+      positions,cover:0,title:'封面',mode:'book',scale:1,fill:false},title:'标题',tags:'共读',intro:'介绍',duration:5,originals:false}})
+    const {formats}=await admin.get(path)
+    assert.deepEqual(formats.positions,positions)
+    assert.equal(formats.scheme.layout.title,'封面')
+    await admin.put(path+'/draft',{...single,revision:reverted.revision})
+    retained={path,item,formats}
+    await drain()
+  })
+
   await t.test('作者的原图、参考图、字号与草稿设置不随管理员预览泄露',async()=>{
     const pref={face:'kai',scale:1.2}
     await bob.put('preferences/phone',pref)
@@ -1292,6 +1405,10 @@ test('线上服务隔离集成',async t=>{
     assert.equal((await admin.get('preferences/phone')).value,null)
     const book=await bob.post('works',{...single,options:{prefix:'PRIVATE-source',manuscript:true}},201)
     const path='works/'+book.id
+    await admin.get(path+'/history',404)
+    await admin.get(path+'/history/'+id(),404)
+    await admin.put(path+'/formats',{revision:1,positions:{base:'top',pages:{}}},404)
+    assert.equal((await admin.get(path)).formats,undefined)
     assert.equal((await admin.get(path)).options,undefined)
     assert.equal((await admin.get(path)).portrait,undefined)
     assert.equal((await admin.get('admin/works')).find(b=>b.id===book.id).design,null)
@@ -1389,6 +1506,7 @@ test('线上服务隔离集成',async t=>{
     const {session}=await stale.get('me')
     await exec("UPDATE sessions SET issued_at=now()-interval '11 minutes' WHERE id=$1",session)
     await stale.put('models/mock',{enabled:false},403)
+    await stale.put('admin/relays',{},403)
     await exec("UPDATE sessions SET active_at=now()-interval '31 minutes' WHERE id=$1",session)
     await stale.get('exports/'+packs[0].id+'/download',401)
     const input={revision:2,title:'套用',pages:single.pages}
@@ -1458,7 +1576,7 @@ test('线上服务隔离集成',async t=>{
     const invite=await admin.post('invites',{},201)
     const pending=await submit()
     const attempt=await get('SELECT attempt_id FROM usage_ledger WHERE item_id=$1',pending.item.id)
-    const ledger=`SELECT attempt_id,actor_id,library_id,usage_day::text,
+    const ledger=`SELECT attempt_id,actor_id,library_id,usage_day::text,total_tokens,actual_fen,
       CASE WHEN state='reserved' THEN 'review' ELSE state END AS state FROM usage_ledger ORDER BY attempt_id`
     const expectedLedger=await db.tx(q=>q.rows(ledger))
     const readable=(await admin.get('works')).find(w=>w.page_count===24&&w.confirmed)
@@ -1610,6 +1728,10 @@ test('线上服务隔离集成',async t=>{
       await reader.get(source.path,404)
       await reader.get('works/'+other.id,404)
       assert.deepEqual(await reader.get(dest),expected)
+      assert.equal((await reader.get('sync/drafts/new')).payload.text.title,'纸船')
+      assert.deepEqual((await reader.get(retained.path)).formats,retained.formats)
+      assert.equal((await reader.get(retained.path+'/history')).drawings.length,2)
+      assert.deepEqual(await reader.get(retained.path+'/history/'+retained.item.id),await files.get(retained.item.id))
       assert.equal((await reader.get('works/'+readable.id)).position,8)
       assert.deepEqual(await reader.get(dest+'/images/'+reading),await files.get(reading))
       assert.deepEqual(await targetFiles.get(original),await files.get(original))

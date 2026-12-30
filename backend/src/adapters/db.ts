@@ -15,6 +15,12 @@ export class Query {
   async one<T extends QueryResultRow=QueryResultRow>(sql:string,...params:unknown[]) {
     return (await this.rows<T>(sql,...params))[0]
   }
+  // 插入语句通过 RETURNING id（或 AS id）取回数据库分配的业务编号。
+  async insertId(sql:string,...params:unknown[]) {
+    const row=await this.one<{id:string}>(sql,...params)
+    if(!row?.id)throw Error('缺少新记录编号')
+    return row.id
+  }
   async exec(sql:string,...params:unknown[]) {
     return (await this.client.query(sql,params)).rowCount ?? 0
   }
@@ -77,7 +83,8 @@ export async function migrate(db:Database) {
     await q.exec('CREATE TABLE IF NOT EXISTS migrations(name text PRIMARY KEY,digest text NOT NULL)')
     const migrations=['001_core.sql','002_password_only.sql','003_storage.sql','004_images.sql',
       '005_copy_cleanup.sql','006_backup.sql','007_queue.sql','008_storyboard.sql','009_reading.sql',
-      '010_save_receipts.sql','011_models.sql','012_object_check.sql','013_accounts.sql','014_backup_runs.sql','015_release.sql','016_covers.sql','017_library.sql']
+      '010_save_receipts.sql','011_models.sql','012_object_check.sql','013_accounts.sql','014_backup_runs.sql','015_release.sql','016_covers.sql','017_library.sql','018_creation.sql',
+      '019_business_ids.sql','020_dictionary.sql','021_relays.sql','022_optional_budget.sql','023_disable_budget_by_default.sql']
     for(const name of migrations) {
       const source=await readFile(new URL('../../db/'+name,import.meta.url),'utf8')
       const seen=await q.one('SELECT digest FROM migrations WHERE name=$1',name)

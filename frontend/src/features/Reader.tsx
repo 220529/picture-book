@@ -1,12 +1,12 @@
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties,type ButtonHTMLAttributes} from 'react'
-import {Alert,App,Button,Carousel,Drawer,Modal,Popover,Segmented,Select,Spin} from 'antd'
+import {Alert,App,Button,Carousel,Drawer,Modal,Popover,Segmented,Select,Spin,Tooltip} from 'antd'
 import type {CarouselRef} from 'antd/es/carousel'
 import {CloseOutlined,FullscreenExitOutlined,FullscreenOutlined} from '@ant-design/icons'
 import {api,imageUrl,isOnline,reason,type Detail,type Page} from '../api'
 import {bookmark,rememberPage} from '../shared/reading'
 import {editionOptions} from '../shared/options'
 import {fitReadingText,textSpots,type TextSpot} from '../../../shared/floatText'
-import {positionsFor,savePositions,type Placement} from '../../../shared/placement'
+import {positionsFor,savePositions,type Placement} from '../shared/positions'
 import {useTypography} from '../shared/useTypography'
 import {typefaces,faceOptions,readerSizes,standardText,type ReadingText,type Typeface} from '../../../shared/typography'
 import {PositionFields} from '../shared/PositionFields'
@@ -17,7 +17,7 @@ type ReaderProps={id:string;storyId:string;close:()=>void}
 
 // Slick 也会传入当前页码等内部属性，只把按钮所需的属性交给 DOM。
 function Arrow({className,style,onClick,'aria-label':label}:ButtonHTMLAttributes<HTMLButtonElement>){
-  return <button type="button" aria-label={label} className={className} style={style} onClick={onClick}/>
+  return <Button type="text" aria-label={label} className={className} style={style} onClick={onClick}/>
 }
 
 function Slide({id,page,mode,young,placement,typography}:{typography:ReadingText;id:string;page:Page;mode:Mode;young:boolean;placement:Placement}){
@@ -188,20 +188,20 @@ export default function Reader({id,storyId,close}:ReaderProps){
     }}
       style={{'--reading-font':typefaces[typography.face].family,'--reading-scale':typography.scale} as CSSProperties} tabIndex={-1}>
         <div className="reader-bar" role="group" aria-label="阅读工具">
-          <h2 title={book?.title}>{book?.title||'阅读绘本'}</h2>
+          <Tooltip title={book?.title} getPopupContainer={()=>panel.current!}><h2>{book?.title||'阅读绘本'}</h2></Tooltip>
           <span className="reader-count" aria-live="polite">{book&&(book.format?.spread?(current*2+1)+'–'+(current*2+2)+' / '+book.pages.length*2:current+1+' / '+book.pages.length)}</span>
           {versions.length>1&&<Select aria-label="切换画风" value={version} onChange={choose}
             getPopupContainer={()=>panel.current!} options={editionOptions(versions)}/>}
           <Segmented aria-label="阅读排版" className="reading-modes" value={mode} options={modes} onChange={v=>{showPosition(false);layout(v as Mode)}}/>
           {mode!=='only'&&(device==='phone'?
             <Button onClick={()=>showPosition(true)}>文字</Button>:
-            <Popover trigger="click" placement="bottomRight" open={positionOpen} content={settings}
+            <Popover title="字号、字体和浮字位置" trigger="click" placement="bottomRight" open={positionOpen} content={settings}
               onOpenChange={showPosition} getPopupContainer={()=>panel.current!}>
-              <Button title="字号、字体和浮字位置">文字</Button>
+              <Button>文字</Button>
             </Popover>)}
-          <Button className="reader-full" type="text" aria-label={full?'退出全屏':'全屏'} title={full?'退出全屏':'全屏'} onClick={fullscreen}
-            icon={full?<FullscreenExitOutlined/>:<FullscreenOutlined/>}><span className="reader-action-label">{full?'退出全屏':'全屏'}</span></Button>
-          <Button className="reader-close" aria-label="关闭阅读" title="关闭阅读" icon={<CloseOutlined/>} onClick={close}><span className="reader-action-label">关闭</span></Button>
+          <Tooltip title={full?'退出全屏':'全屏'} getPopupContainer={()=>panel.current!}><Button className="reader-full" type="text" aria-label={full?'退出全屏':'全屏'} onClick={fullscreen}
+            icon={full?<FullscreenExitOutlined/>:<FullscreenOutlined/>}><span className="reader-action-label">{full?'退出全屏':'全屏'}</span></Button></Tooltip>
+          <Tooltip title="关闭阅读" getPopupContainer={()=>panel.current!}><Button className="reader-close" aria-label="关闭阅读" icon={<CloseOutlined/>} onClick={close}><span className="reader-action-label">关闭</span></Button></Tooltip>
         </div>
       {device==='phone'&&<Drawer placement="bottom" open={positionOpen} onClose={()=>showPosition(false)}
         getContainer={()=>panel.current!} rootStyle={{position:'absolute'}} size="min(460px,67dvh)"

@@ -244,12 +244,12 @@ export function TextAI({data}:{data:Home}){
             value={busy?'':input} disabled={blocked||!!unsaved.length} autoSize={{minRows:2,maxRows:7}} variant="borderless"
             onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}
             onChange={e=>setInput(e.target.value)}/>
-          {tooLong&&<p className="error">全文已保留。每条消息最多 6000 字，请分段发送。</p>}
+          {tooLong&&<Alert showIcon type="error" title="全文已保留。每条消息最多 6000 字，请分段发送。"/>}
           <div className="row">{hasStoryText(input)&&sourceIndex===undefined&&!unsaved.length?
-            <Button type="link" disabled={blocked} title="带到制作页并选中保留原文，此步不调用文本模型" onClick={()=>useStory('',input,true)}>用原文制作绘本</Button>:
+            <Tooltip title="带到制作页并选中保留原文，此步不调用文本模型"><Button type="link" disabled={blocked} onClick={()=>useStory('',input,true)}>用原文制作绘本</Button></Tooltip>:
             <span className="hint">{unsaved.length?'回复未保存':isOnline()?'对话仅本人可见':active?'已保存到本机':'对话历史保存在本机'}</span>}
-            <Button type="primary" icon={<SendOutlined/>} title="Ctrl / ⌘ + Enter" onClick={()=>send()} loading={busy}
-              disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></div>
+            <Tooltip title="Ctrl / ⌘ + Enter"><Button type="primary" icon={<SendOutlined/>} onClick={()=>send()} loading={busy}
+              disabled={loading||!available||!input.trim()||tooLong||!!unsaved.length}>发送</Button></Tooltip></div>
           {(canSearch||!isOnline())&&<div className="row chat-search-setting">
             <Checkbox checked={canSearch&&searchOriginal} disabled={blocked||!canSearch}
               onChange={event=>setSearchOriginal(event.target.checked)}>允许联网查找</Checkbox>

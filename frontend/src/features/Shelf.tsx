@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Button,Card,Checkbox,Empty,Input,Segmented,Select,Space,Tag} from 'antd'
+import {Button,Card,Checkbox,Empty,Input,Segmented,Select,Space,Tag,Tooltip} from 'antd'
 import {DeleteOutlined,ArrowRightOutlined,LoadingOutlined,PlusOutlined,SearchOutlined,CommentOutlined} from '@ant-design/icons'
 import {imageUrl,type Home} from '../api'
 import {BookInfo} from './BookInfo'
@@ -70,19 +70,19 @@ export function Shelf({data,refresh}:{data:Home;refresh:()=>void}){
             <a className={'cover paper paper-'+(b.title.charCodeAt(0)%3)} href={href}>
               <span>{b.title}</span><img src="/logo.svg" alt=""/>
             </a>}>
-          {batch&&<Checkbox className="book-check" checked={marked} disabled={!!blocked}
-            title={blocked?blocked+'，暂不可删除':undefined} aria-label={'选择《'+b.title+'》 · '+bookTime(b.created)}
-            onChange={()=>toggle(b.id)}/>}
+          {batch&&<Tooltip title={blocked?blocked+'，暂不可删除':undefined}><Checkbox className="book-check" checked={marked} disabled={!!blocked}
+            aria-label={'选择《'+b.title+'》 · '+bookTime(b.created)}
+            onChange={()=>toggle(b.id)}/></Tooltip>}
           <div className="shelf-heading">
-            <h3><a title={b.title} tabIndex={batch?-1:0} href={href}>{b.title}</a></h3>
+            <h3><Tooltip title={b.title}><a tabIndex={batch?-1:0} href={href}>{b.title}</a></Tooltip></h3>
             <BookInfo book={b} job={job} provider={group?.name}/>
-            <Tag color={color} title={state} icon={job?<LoadingOutlined spin/>:undefined}>
+            <Tooltip title={state}><Tag color={color} icon={job?<LoadingOutlined spin/>:undefined}>
               {job?(job.paused?'等待已发请求':job.batch?.resting?'批次间隔':job.active.length?'绘制中':'排队中'):state}
-            </Tag>
+            </Tag></Tooltip>
           </div>
-          <div className="book-tags"><PurposeTag format={b.format} size={b.size}/>{labels(b).map(tag=><Tag key={tag.title} title={tag.title} variant="filled">{tag.name}</Tag>)}</div>
+          <div className="book-tags"><PurposeTag format={b.format} size={b.size}/>{labels(b).map(tag=><Tooltip key={tag.title} title={tag.title}><Tag variant="filled">{tag.name}</Tag></Tooltip>)}</div>
           <p className="hint book-date">{b.audience!=null&&data.audiences[b.audience]+' · '}
-            <time dateTime={b.created} title="创建时间">{bookTime(b.created)}</time>
+            <Tooltip title="创建时间"><time dateTime={b.created}>{bookTime(b.created)}</time></Tooltip>
           </p>
           <div className="row foot"><span>{b.format?.spread?b.total*2+' 页 · '+b.ready+' / '+b.total+' 幅':done?b.total+' 页':b.ready+' / '+b.total+' 页已配图'}</span>
             {batch?<span className="batch-state">{blocked||(marked?'已选中':'点击选择')}</span>:read?<ReadButton id={b.id} storyId={b.storyId} onClose={()=>reread(n=>n+1)}

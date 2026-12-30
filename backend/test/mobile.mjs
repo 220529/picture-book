@@ -14,6 +14,7 @@ import {readingImage} from '../dist/worker/images.js'
 assert.equal(environment().stage,'test')
 const db=new Database(),files=new LocalFiles(),stage=new LocalFiles('stage')
 const login='mobile-test',password=randomUUID()
+const nativeDialogs=[]
 let app,browser,active,running=true,worker,workerError,drawn=0
 const p95=numbers=>numbers.sort((a,b)=>a-b)[Math.ceil(numbers.length*0.95)-1]
 const bytes=512*1024
@@ -31,7 +32,11 @@ async function device(width){
   const context=await browser.newContext({isMobile:width<500,hasTouch:width<500,viewport:{width,height:844}})
   context.setDefaultTimeout(45000)
   const page=await context.newPage()
-  page.on('dialog',d=>d.accept())
+  page.on('dialog',d=>{
+    if(d.type()==='beforeunload')return d.accept()
+    nativeDialogs.push(d.type())
+    return d.dismiss()
+  })
   await page.goto(app.origin)
   await page.locator('input[name=login]').fill(login)
   await page.locator('input[name=password]').fill(password)
@@ -82,6 +87,7 @@ try{
   for(const name of ['mock','writer']){
     const model=desktop.locator('.row').filter({hasText:'· '+name+' ·'}).last()
     await click(model,'启用')
+    await click(desktop.locator('.ant-modal-confirm:visible'),'启用')
     await buttons(model,'停用').waitFor()
   }
   console.log('模型配置完成')
@@ -109,6 +115,8 @@ try{
   })
   await click(mobile,'生成分镜')
   await mobile.getByText(/分镜未完成/).first().waitFor()
+  await mobile.reload()
+  await mobile.getByText('上次提交未收到回执，可原样重试').waitFor()
   await click(mobile,'生成分镜')
   await mobile.getByText(/分镜已保存 · 24 页/).waitFor()
   await checkPages(mobile,1,4)
@@ -126,6 +134,11 @@ try{
   await checkPages(desktop,1,8)
   await click(desktop,'原文与设置')
   await desktop.getByLabel('书名',{exact:true}).fill('跨设备续写')
+  await desktop.getByText('草稿已同步').waitFor()
+  await desktop.reload()
+  await desktop.getByText('已载入账号草稿').waitFor()
+  await click(desktop,'原文与设置')
+  assert.equal(await desktop.getByLabel('书名',{exact:true}).inputValue(),'跨设备续写')
   await buttons(desktop,'试画本页').first().click()
   await click(desktop,'采用为本页插画')
   await desktop.getByText(/已采用 1 页试画/).waitFor()
@@ -205,6 +218,7 @@ try{
   assert.equal(await mobile.evaluate(async()=>(await fetch('/api/me')).status),401)
   await mobile.reload()
   await mobile.getByText('登录绘本馆').waitFor()
+  assert.deepEqual(nativeDialogs,[])
   assert(!workerError)
   console.log('手机视口弱网、跨设备续写、24 页生成、阅读进度、下载和撤权通过')
 }catch(error){

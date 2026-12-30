@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {api,type Progress,type Transfer} from '../api'
+import {Alert,Space,Spin} from 'antd'
 import {ElapsedTime} from './ElapsedTime'
 
 export function TransferStatus({transfer,trial=false,offline=false}:{transfer:Transfer;trial?:boolean;offline?:boolean}){
@@ -27,5 +28,6 @@ export function TrialStatus({provider}:{provider:string}){
     void poll()
     return ()=>{cancelled=true;clearTimeout(timer)}
   },[provider])
-  return <p className="hint" role="status"><TransferStatus transfer={test} trial offline={offline}/></p>
+  if(offline)return <Alert type="warning" showIcon title={<TransferStatus transfer={test} trial offline/>}/>
+  return <Space role="status"><Spin size="small"/><TransferStatus transfer={test} trial/></Space>
 }

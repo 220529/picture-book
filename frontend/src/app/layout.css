@@ -186,7 +186,7 @@ small{margin-left:7px}
 .book-tools .ant-card-body>*+*{margin-top:12px}
 .story-text{margin-top:10px}
 .services.grid{align-items:stretch;margin-bottom:12px}
-.service .service-cover{width:100%;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+.service .service-cover{width:100%;height:100%;white-space:normal;flex-direction:column;align-items:center;justify-content:center;gap:12px;
   border:0;cursor:pointer;padding:12px 18px;color:var(--primary);font-size:36px;
   background:linear-gradient(150deg,var(--tint),var(--paper) 135%);border-bottom:1px solid var(--border)}
 .service-cover b{font:600 17px/1.45 var(--font);overflow-wrap:anywhere;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -207,7 +207,6 @@ small{margin-left:7px}
 .sheet-preview canvas{max-width:100%;max-height:49dvh;object-fit:contain}
 .story-export .field{margin-bottom:10px}
 @media(max-width:640px){.story-export{grid-template-columns:1fr}}
-.error{color:var(--error)}
 .ant-modal-body{max-height:68dvh;overflow:auto;padding:0 5px 0 0}
 @media(max-width:1020px){
   .split{grid-template-columns:1fr}

@@ -18,7 +18,7 @@ export const portrait=z.string().max(393216).startsWith('data:image/png;base64,'
   }
 })
 const setting=z.strictObject({period:z.string().max(200),wardrobe:z.string().max(200),places:z.string().max(200)})
-const format=z.strictObject({kind:z.enum(['screen','post','video','print','custom']),width:z.number().positive().max(4096),
+export const format=z.strictObject({kind:z.enum(['screen','post','video','print','custom']),width:z.number().positive().max(4096),
   height:z.number().positive().max(4096),bleed:z.number().min(0).max(10).optional(),spread:z.boolean().optional()})
 export const presentation=z.strictObject({
   manuscript:z.boolean().optional(),reviewed:z.boolean().optional(),audience:z.number().int().min(0).max(3).optional(),

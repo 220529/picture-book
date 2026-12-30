@@ -1,4 +1,4 @@
-import { createHmac,randomBytes,randomUUID,scrypt,timingSafeEqual } from 'node:crypto'
+import { createHmac,randomBytes,scrypt,timingSafeEqual } from 'node:crypto'
 import { revokePassword } from '../adapters/backup.js'
 import {canSubmit} from './release.js'
 import { configure } from './models.js'
@@ -36,10 +36,9 @@ export class Identity {
     const total=Number((await q.one('SELECT count(*) AS n FROM accounts'))?.n??0)
     let library:string,user:string
     if(total===0) {
-      library=randomUUID();user=randomUUID()
-      await q.exec('INSERT INTO libraries(id,daily_images) VALUES ($1,100)',library)
-      await q.exec('INSERT INTO accounts(id,login,password_hash,manages_models) VALUES ($1,$2,$3,true)',
-        user,login,passwordHash)
+      library=await q.insertId('INSERT INTO libraries(daily_images) VALUES (100) RETURNING id')
+      user=await q.insertId('INSERT INTO accounts(login,password_hash,manages_models) VALUES ($1,$2,true) RETURNING id',
+        login,passwordHash)
       await q.exec("INSERT INTO memberships(library_id,user_id,role,daily_images,daily_text) VALUES ($1,$2,'admin',100,100)",library,user)
     } else {
       const pending=await q.one(`SELECT a.id,m.library_id FROM accounts a JOIN memberships m ON m.user_id=a.id
@@ -81,8 +80,8 @@ export class Identity {
   private async issue(q:Query,library:string,user:string,previous:string) {
     const value=token()
     await q.exec("DELETE FROM sessions WHERE digest=$1 OR issued_at<now()-interval '30 days'",hash(previous))
-    await q.exec('INSERT INTO sessions(id,digest,library_id,user_id) VALUES ($1,$2,$3,$4)',
-      randomUUID(),hash(value),library,user)
+    await q.exec('INSERT INTO sessions(digest,library_id,user_id) VALUES ($1,$2,$3)',
+      hash(value),library,user)
     await audit(q,{library,user},'session.start')
     return value
   }
@@ -91,9 +90,11 @@ export class Identity {
     const ticket=await q.one(`DELETE FROM invitations WHERE digest=$1 AND expires_at>now()
       RETURNING library_id,user_id,daily_images`,hash(b.code))
     requireThat(ticket,400,'激活码无效或已过期')
-    const user=ticket.user_id??randomUUID()
-    if(!ticket.user_id) {
-      current(await q.exec('INSERT INTO accounts(id,login) VALUES ($1,$2) ON CONFLICT DO NOTHING',user,b.login))
+    let user=ticket.user_id
+    if(!user) {
+      const created=await q.one('INSERT INTO accounts(login) VALUES ($1) ON CONFLICT DO NOTHING RETURNING id',b.login)
+      current(created)
+      user=created!.id
       await q.exec("INSERT INTO memberships(library_id,user_id,role,daily_images) VALUES ($1,$2,'creator',$3)",
         ticket.library_id,user,ticket.daily_images)
     }
@@ -145,14 +146,14 @@ export class Identity {
     verified(row && expected && timingSafeEqual(actual,Buffer.from(expected,'base64url')))
     return {value:await this.issue(q,row.library_id,row.id,previous)}
   }
-  async authenticate(q:Query,token:string,write:boolean) {
+  async authenticate(q:Query,token:string,write:boolean,editPreferences=false) {
     const a=token && await q.one<Actor>(`SELECT s.id AS session,s.library_id AS library,s.user_id AS "user",
       a.login,m.role,a.manages_models AS superuser,s.issued_at>now()-interval '10 minutes' AS recent
       FROM sessions s JOIN accounts a ON a.id=s.user_id
       JOIN memberships m ON m.library_id=s.library_id AND m.user_id=s.user_id
       WHERE s.digest=$1 AND NOT m.disabled AND s.issued_at>now()-interval '30 days'
       AND s.active_at>now()-CASE WHEN m.role='admin' THEN interval '30 minutes' ELSE interval '7 days' END
-      FOR SHARE OF m FOR UPDATE OF s`,hash(token))
+      FOR ${editPreferences?'UPDATE':'SHARE'} OF m FOR UPDATE OF s`,hash(token))
     requireThat(a,401,'请重新登录')
     if(write)await q.exec("UPDATE sessions SET active_at=now() WHERE id=$1 AND active_at<now()-interval '1 minute'",a.session)
     return a

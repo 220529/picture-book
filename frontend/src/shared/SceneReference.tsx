@@ -1,9 +1,9 @@
 import {useSyncExternalStore} from 'react'
-import {App,Checkbox,Space} from 'antd'
+import {App,Checkbox,Space,Typography} from 'antd'
 import {sceneKey} from '../../../shared/scene'
 import {UsageInfo} from './UsageInfo'
 import {saveSceneChoice,sceneChoice,subscribeScenes} from './scenePreference'
-import type {Service} from '../api'
+import {isOnline,type Service} from '../api'
 
 export function useSceneChoice(service?:Service,model?:string){
   return useSyncExternalStore(subscribeScenes,()=>sceneChoice(service,model))
@@ -29,6 +29,6 @@ export function SceneReference({service,model,edit,change,disabled}:Props){
         <p>只用当前版本的图，每次最多附一张。场景图优先于角色参考图，缺失或超过 4 MB 时按普通方式画。可随时取消勾选。</p>
       </UsageInfo>
     </Space>
-    <p className="hint">本浏览器会为「{service.name}」的 {model} 记住选择。开启后会发送本书插画，需支持参考图，可能计费。</p>
+    <Typography.Paragraph type="secondary" style={{marginBlock:6}}>{isOnline()?'本账号':'本浏览器'}会为「{service.name}」的 {model} 记住选择。开启后会发送本书插画，需支持参考图，可能计费。</Typography.Paragraph>
   </div>
 }

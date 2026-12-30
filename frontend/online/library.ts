@@ -11,14 +11,14 @@ import type {Actor,Book,Summary,Profile} from './api'
 export type Options=Partial<Omit<Manuscript,'title'|'story'|'cast'>> & Pick<Drawing,'quality'|'size'|'format'> & {
   manuscript?:boolean;reviewed?:boolean;model?:string;writer?:string;setting?:VisualSetting;series?:string;ends?:number[];reference?:string
 }
-export type Work=Book & {created_at:string;options:Options;portrait?:string|null}
+export type Work=Book & {created_at:string;formats:{positions?:import('../../shared/placement').Positions;scheme?:unknown};options:Options;portrait?:string|null}
 export type Row=Summary & {created_at:string;updated_at:string
   design:{style:string;frame:Book['frame'];position:number|null;lastRead?:string;resume?:string;model:string|null;options:Options}
   progress?:{id:string;created:string;model:string;paused:boolean;pages:{state:string;num:number}[]}}
 const dimensions={portrait:'1024x1536',landscape:'1536x1024',square:'1024x1024'}
 function service(p:Profile):Service{
-  return {id:p.code,name:p.remote?p.code:p.kind==='text'?'模拟写作':p.code==='mock'?'模拟绘图':'模拟草图',
-    model:p.code,base:'',current:+p.preferred,kind:p.kind,limit:1,needsKey:false}
+  return {id:p.code,reasoningEffort:p.options?.effort,name:p.remote?p.label??p.code:p.kind==='text'?'模拟写作':p.code==='mock'?'模拟绘图':'模拟草图',
+    sceneScope:p.kind==='image'?p.code:undefined,model:p.code,base:'',current:+p.preferred,kind:p.kind,limit:1,needsKey:false}
 }
 function job(row:Row):Job|undefined{
   const task=row.progress
@@ -52,7 +52,7 @@ export function home(actor:Actor,rows:Row[]):Home{
     drawLimits:{max:1,total:1,default:'auto'},textProviders:providers.filter(p=>p.kind==='text'),imageProviders:providers.filter(p=>p.kind==='image')}
 }
 export function drawing(w:Work,actor:Actor):Drawing{
-  const model=w.options.model??w.image_model??actor.models.find(m=>m.kind==='image')?.code??''
+  const model=w.options.model??w.image_model??(actor.models.find(m=>m.kind==='image'&&m.preferred)??actor.models.find(m=>m.kind==='image'))?.code??''
   const size=w.options.size??dimensions[w.frame]
   return {model,provider:model,concurrency:1,automatic:true,size,quality:w.options.quality??'auto',format:w.options.format??formatFromSize(size)}
 }

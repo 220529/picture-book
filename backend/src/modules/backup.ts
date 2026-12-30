@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {open} from 'node:fs/promises'
 import {isAbsolute} from 'node:path'
@@ -17,7 +16,11 @@ const book=z.object({
   work:z.object({id,owner_id:id,library_id:id,confirmed:z.boolean()}).passthrough(),
   settings:z.object({work_id:id,style:z.string(),frame:z.enum(['portrait','landscape','square']).nullish()}).passthrough(),
   pages:z.array(z.object({work_id:id,num:z.number().int(),reading_id:id.nullable()}).passthrough()).min(1).max(48),
-  images:z.array(image).max(96)
+  images:z.array(image).max(6*96),
+  versions:z.array(z.object({work_id:id,snapshot:z.object({
+    pages:z.array(z.object({work_id:id,num:z.number().int(),reading_id:id.nullable()}).passthrough()).min(1).max(48)
+  }).passthrough()}).passthrough()).max(5).default([]),
+  drawings:z.array(z.object({work_id:id,attempt_id:id}).passthrough()).default([])
 })
 const rows=z.array(z.record(z.string(),z.unknown()))
 const catalog=z.object({
@@ -32,10 +35,11 @@ function verifyBook(input:unknown,work:string) {
   if(data.work.id!==work||data.settings.work_id!==work)throw Error('备份作品编号不一致')
   const images=new Map(data.images.map(asset=>[asset.id,asset]))
   const used=new Set<string>()
-  for(const [index,page] of data.pages.entries()) {
+  if([...data.versions,...data.drawings].some(row=>row.work_id!==work))throw Error('历史记录归属错误')
+  for(const pages of [data.pages,...data.versions.map(v=>v.snapshot.pages)])for(const [index,page] of pages.entries()) {
     if(page.num!==index+1||page.work_id!==work)throw Error('备份页序或归属错误')
     if(!page.reading_id) {
-      if(data.work.confirmed)throw Error('成品缺少阅读图')
+      if(pages===data.pages&&data.work.confirmed)throw Error('成品缺少阅读图')
       continue
     }
     const reading=images.get(page.reading_id)
@@ -64,15 +68,19 @@ async function capture(q:Query) {
   const libraries=await q.rows('SELECT * FROM libraries')
   const memberships=await q.rows('SELECT * FROM memberships')
   const ledger=await q.rows(`SELECT attempt_id,library_id,actor_id,usage_day::text,state,kind,
-    model,model_version,estimate_fen,actual_fen,sent_at::text,operation_id,fingerprint FROM usage_ledger`)
+    model,model_version,estimate_fen,actual_fen,total_tokens,sent_at::text,operation_id,fingerprint FROM usage_ledger`)
   const audit=await q.rows(`SELECT id::text,library_id,actor_id,action,target_id,occurred_at::text FROM audit_events`)
   const works=await q.rows(`SELECT to_jsonb(w) AS work,to_jsonb(b) AS settings,
     (SELECT jsonb_agg(p ORDER BY p.num) FROM pages p WHERE p.work_id=w.id) AS pages,
+    COALESCE((SELECT jsonb_agg(v) FROM book_versions v WHERE v.work_id=w.id),'[]') AS versions,
+    COALESCE((SELECT jsonb_agg(d) FROM drawing_records d WHERE d.work_id=w.id),'[]') AS drawings,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'work_id',a.work_id,'purpose',a.purpose,
       'original_id',a.original_id,'bytes',a.bytes,'checksum',a.checksum) ORDER BY a.purpose,a.id)
       FROM assets a WHERE a.work_id=w.id AND EXISTS (
-        SELECT 1 FROM pages p JOIN assets r ON r.id=p.reading_id
-        WHERE p.work_id=w.id AND a.id IN (r.id,r.original_id))), '[]') AS images
+        SELECT 1 FROM assets r WHERE r.work_id=w.id AND a.id IN (r.id,r.original_id)
+        AND (EXISTS (SELECT 1 FROM pages p WHERE p.work_id=w.id AND p.reading_id=r.id)
+          OR EXISTS (SELECT 1 FROM book_versions v,jsonb_array_elements(v.snapshot->'pages') p
+            WHERE v.work_id=w.id AND p->>'reading_id'=r.id::text)))), '[]') AS images
     FROM works w LEFT JOIN picture_books b ON b.work_id=w.id ORDER BY w.id`)
   const books=works.map(row=>verifyBook(row,row.work.id))
   const index=catalog.parse({version:1,at,accounts,libraries,memberships,ledger,audit,works:books.map(b=>b.work.id)})
@@ -109,8 +117,7 @@ export async function scheduledSecret(){
 }
 
 export async function backup(db:Database,files:FileStore,password:string|(()=>Promise<string>)){
-  const job=randomUUID()
-  await db.tx(q=>q.exec("INSERT INTO backup_runs(id,result) VALUES ($1,'running')",job))
+  const job=await db.tx(q=>q.insertId("INSERT INTO backup_runs(result) VALUES ('running') RETURNING id"))
   try{
     const result=await snapshot(db,files,typeof password==='string'?password:await password(),job)
     await db.tx(q=>q.exec(`UPDATE backup_runs SET finished_at=clock_timestamp(),result='ok',
@@ -165,11 +172,12 @@ async function snapshot(db:Database,files:FileStore,password:string,generation:s
 
 async function ensureEmpty(q:Query) {
   // 阻止初始化、签发邀请或其他写入在最终检查与提交之间插队。
-  await q.exec(`LOCK TABLE model_catalog,accounts,libraries,memberships,works,usage_ledger,model_settings,
+  await q.exec(`LOCK TABLE relay_services,model_catalog,accounts,libraries,memberships,works,usage_ledger,model_settings,
     backup_binding,pending_cleanup,cleanups,sessions,invitations,audit_events,throttles IN ACCESS EXCLUSIVE MODE`)
   const present=await q.one(`SELECT 1 FROM accounts UNION ALL SELECT 1 FROM libraries
     UNION ALL SELECT 1 FROM backup_binding WHERE vault_id IS NOT NULL
     UNION ALL SELECT 1 FROM pending_cleanup UNION ALL SELECT 1 FROM throttles
+    UNION ALL SELECT 1 FROM relay_services
     UNION ALL SELECT 1 FROM model_settings WHERE enabled
     UNION ALL SELECT 1 FROM model_catalog WHERE enabled LIMIT 1`)
   if(present)throw Error('只能恢复到已迁移的空数据库')
@@ -179,13 +187,14 @@ async function importCatalog(q:Query,index:Catalog) {
   await q.exec('INSERT INTO accounts SELECT * FROM jsonb_populate_recordset(NULL::accounts,$1)',JSON.stringify(index.accounts))
   await q.exec('INSERT INTO libraries SELECT id,daily_images,coalesce(daily_text,0),coalesce(daily_fen,0) FROM jsonb_populate_recordset(NULL::libraries,$1)',JSON.stringify(index.libraries))
   await q.exec(`INSERT INTO memberships SELECT library_id,user_id,role,daily_images,disabled,
-    coalesce(daily_text,0),coalesce(daily_fen,0),coalesce(models,ARRAY['mock']),coalesce(typography,'{}'::jsonb) FROM jsonb_populate_recordset(NULL::memberships,$1)`,JSON.stringify(index.memberships))
+    coalesce(daily_text,0),coalesce(daily_fen,0),coalesce(models,ARRAY['mock']),coalesce(typography,'{}'::jsonb),
+    coalesce(creation,'{}'::jsonb),coalesce(scratch,'{}'::jsonb) FROM jsonb_populate_recordset(NULL::memberships,$1)`,JSON.stringify(index.memberships))
   // 恢复点之后可能已经发生派发。未结算项保留额度，逐笔核对，绝不自动重发。
   await q.exec(`INSERT INTO usage_ledger(attempt_id,library_id,actor_id,usage_day,state,
-    kind,model,model_version,estimate_fen,actual_fen,sent_at,operation_id,fingerprint)
+    kind,model,model_version,estimate_fen,actual_fen,total_tokens,sent_at,operation_id,fingerprint)
     SELECT attempt_id,library_id,actor_id,usage_day,CASE WHEN state='reserved' THEN 'review' ELSE state END,
       coalesce(kind,'image'),coalesce(model,'mock'),coalesce(model_version,'local-1'),coalesce(estimate_fen,0),
-      CASE WHEN state IN ('settled','released') THEN coalesce(actual_fen,0) END,sent_at,operation_id,fingerprint
+      CASE WHEN state IN ('settled','released') THEN actual_fen END,total_tokens,sent_at,operation_id,fingerprint
     FROM jsonb_populate_recordset(NULL::usage_ledger,$1)`,JSON.stringify(index.ledger))
   await q.exec(`INSERT INTO audit_events OVERRIDING SYSTEM VALUE
     SELECT * FROM jsonb_populate_recordset(NULL::audit_events,$1)`,JSON.stringify(index.audit))
@@ -194,10 +203,12 @@ async function importCatalog(q:Query,index:Catalog) {
 
 async function importBook(q:Query,data:Book) {
   await q.exec('INSERT INTO works SELECT * FROM jsonb_populate_record(NULL::works,$1)',JSON.stringify(data.work))
-  await q.exec('INSERT INTO picture_books SELECT * FROM jsonb_populate_record(NULL::picture_books,$1)',JSON.stringify(data.settings))
+  await q.exec('INSERT INTO picture_books SELECT * FROM jsonb_populate_record(NULL::picture_books,$1)',JSON.stringify({scratch:{},formats:{},...data.settings}))
   await q.exec(`INSERT INTO assets(id,work_id,purpose,checksum,bytes,original_id)
     SELECT id,work_id,purpose,checksum,bytes,original_id FROM jsonb_populate_recordset(NULL::assets,$1)`,JSON.stringify(data.images))
   await q.exec('INSERT INTO pages SELECT * FROM jsonb_populate_recordset(NULL::pages,$1)',JSON.stringify(data.pages))
+  await q.exec('INSERT INTO book_versions SELECT * FROM jsonb_populate_recordset(NULL::book_versions,$1)',JSON.stringify(data.versions))
+  await q.exec('INSERT INTO drawing_records SELECT * FROM jsonb_populate_recordset(NULL::drawing_records,$1)',JSON.stringify(data.drawings))
 }
 
 export async function restore(db:Database,files:LocalFiles,password:string,newPassword?:()=>Promise<string>) {

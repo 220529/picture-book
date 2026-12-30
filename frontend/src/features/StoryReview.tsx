@@ -80,7 +80,7 @@ export function StoryReview({book,busy,apply,keep}:Props){
           </div>
         })}
       </div>
-      {story.length>6000&&<p className="error">补充后超过单册 6000 字，请按章节分册。</p>}
+      {story.length>6000&&<Alert showIcon type="error" title="补充后超过单册 6000 字，请按章节分册。"/>}
       <Space wrap>
         <Button size="small" type="primary" disabled={busy} onClick={keep}>{book.original?'已读过，保留共读稿':'已读过，保留原文'}</Button>
         {count>0&&<Button size="small" disabled={busy||!selected.length||story.length>6000} onClick={()=>apply(story)}>将补句加入原文</Button>}

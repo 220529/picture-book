@@ -1,3 +1,4 @@
+import {preference,changePreference} from './accountPreferences.ts'
 import {capabilities,formatFromSize,formats,frameFor,frames,names,ratioLabel,sizeLabel,validFormat,type BookFormat} from '../../../shared/bookFormat.ts'
 import {freedoms,layouts} from './artChoices.ts'
 
@@ -19,9 +20,10 @@ export function shelfPurpose(size?:string,format?:BookFormat){
 export type Pins=Partial<Pick<ArtChoice,'style'|'layout'>> & {purpose?:BookFormat}
 const prefix='picture-book:family:'
 function read(key:string):Partial<ArtChoice>&Pins&{size?:string}{
-  try{return JSON.parse(localStorage.getItem(prefix+key)||'null')??{}}catch{return {}}
+  try{return preference(key,()=>JSON.parse(localStorage.getItem(prefix+key)||'null'))??{}}catch{return {}}
 }
 function save(key:string,value:Partial<ArtChoice>&Pins&{size?:string}){
+  if(changePreference(key,value))return true
   try{localStorage.setItem(prefix+key,JSON.stringify(value));return true}catch{return false}
 }
 export function pinnedArt():Pins{

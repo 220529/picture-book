@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Button,Image} from 'antd'
+import {Button,Image,Tooltip} from 'antd'
 import {ExpandOutlined,PictureOutlined} from '@ant-design/icons'
 
 export function Picture({src,alt,href}:{src:string;alt:string;href?:string}){
@@ -13,7 +13,7 @@ export function Picture({src,alt,href}:{src:string;alt:string;href?:string}){
     preview={{open,cover:false,onOpenChange:next=>{if(!href||!next)setOpen(next)}}}/>
   return <div className="picture">
     {href?<a href={href}>{image}</a>:image}
-    <Button shape="circle" size="large" className="zoom" aria-label={'放大查看'+alt} title="放大查看"
-      icon={<ExpandOutlined/>} onClick={()=>setOpen(true)}/>
+    <Tooltip title="放大查看"><Button shape="circle" size="large" className="zoom" aria-label={'放大查看'+alt}
+      icon={<ExpandOutlined/>} onClick={()=>setOpen(true)}/></Tooltip>
   </div>
 }

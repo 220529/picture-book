@@ -43,13 +43,13 @@ export function HistoryDrawer({current,onSelect,onCurrentRemoved,onRemoved,close
     const {day}=result
     setPending(true)
     const key='history-removal'
-    const confirm=(title:string,okText:string)=>modal.confirm({
+    const confirmRemoval=(title:string,okText:string)=>modal.confirm({
       title,content:'删除后无法恢复。未发送的文字、书稿和绘本都会保留。',
       okText,cancelText:'取消',focusable:{autoFocusButton:'cancel'},okButtonProps:{danger:true}
     })
     try{
       if(typeof target==='object'){
-        if(!await confirm('删除 '+time(target.updated)+' 的对话「'+target.title+'」？','删除对话'))return
+        if(!await confirmRemoval('删除 '+time(target.updated)+' 的对话「'+target.title+'」？','删除对话'))return
         await api('chats/remove',{day,id:target.id,revision:target.revision})
         if(day===current?.day&&target.id===current.active?.id)onCurrentRemoved()
         onRemoved('对话已删除')
@@ -59,7 +59,7 @@ export function HistoryDrawer({current,onSelect,onCurrentRemoved,onRemoved,close
         const preview=await api<ClearPreview>('chats/clear-preview',selection)
         const range=target==='day'?'清空 '+day+' 的 '+preview.count+' 段对话？':
           '清空全部历史对话？共 '+preview.days.length+' 天、'+preview.count+' 段'
-        if(!await confirm(range,target==='day'?'清空当天':'清空全部'))return
+        if(!await confirmRemoval(range,target==='day'?'清空当天':'清空全部'))return
         const {removed,remaining}=await api<{removed:string[];remaining:number}>('chats/clear',{...selection,revision:preview.revision})
         if(current?.active&&removed.includes(current.day))onCurrentRemoved()
         if(remaining)message.warning({key,content:'已清空 '+removed.length+' 天，还有 '+remaining+' 天未清空，请检查本机目录权限。'})

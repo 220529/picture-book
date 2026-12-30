@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {Alert,App,Button,Checkbox,Collapse,ConfigProvider,Input,Modal,Popover,Progress,Segmented,Select,Space} from 'antd'
+import {Alert,App,Button,Checkbox,Collapse,ConfigProvider,Input,Modal,Popover,Progress,Segmented,Select,Space,Spin,Typography} from 'antd'
 import {DownloadOutlined} from '@ant-design/icons'
 import {api,reason,type Book,type Detail} from '../api'
 import {Field} from '../shared/Controls'
@@ -8,7 +8,7 @@ import {PositionFields} from '../shared/PositionFields'
 import {capabilities,formatFromSize,formats,kinds,names,sizeLabel,type BookFormat} from '../../../shared/bookFormat'
 import {useTypography} from '../shared/useTypography'
 import {faceOptions,typefaces,outputSizes,type Typeface} from '../../../shared/typography'
-import {positionsFor} from '../../../shared/placement'
+import {positionsFor} from '../shared/positions'
 import {download,exportStory} from './storyArchive'
 import {renderSheet} from './sheetRenderer'
 import {sheets,sheetLabel,pageTotal,type Typesetting,type Layout,type Sheet} from './storyCards'
@@ -50,6 +50,29 @@ function ExportModal({book,disabled,initial,close,offline}:{book:Book;disabled:b
   const [correction,correct]=useState<string>()
   const [notice,notify]=useState('')
   const [guides,toggle]=useState(true)
+  const [syncing,sync]=useState(false)
+  async function scheme(save:boolean){
+    const value={layout,title,intro,tags,originals,duration}
+    sync(true)
+    try{
+      const result=await api<typeof value|undefined>('export-scheme',{id:book.id,value:save?value:undefined})
+      if(save){message.success('已保存本书的导出方案');return}
+      if(!result){message.info('本书还没有保存过导出方案');return}
+      const {layout:s}=result
+      const last=book.pages.length-1
+      const next={...s,cover:Math.min(last,s.cover),extras:s.extras?.map(e=>({...e,index:Math.min(last,e.index)}))}
+      remember({...choices,[s.format.kind]:s.format})
+      setLayout(next)
+      setTypography({face:s.face??'song',scale:s.scale})
+      setTitle(result.title)
+      describe(result.intro)
+      tag(result.tags)
+      include(result.originals)
+      time(result.duration)
+      locate({page:-1,part:0})
+      message.success('已载入导出方案，请核对封面和附页')
+    }catch(e){message.error(reason(e))}finally{sync(false)}
+  }
   const preview=useRef<HTMLDivElement>(null)
   const {format:f,mode,fill,scale,positions,cover}=layout
   const {print,video,post:mobilePost,social,split}=capabilities(f)
@@ -150,6 +173,11 @@ function ExportModal({book,disabled,initial,close,offline}:{book:Book;disabled:b
         options={[{value:'layout',label:'排版导出'},{value:'offline',label:'离线包'}]}
         onChange={next=>{setTab(next);if(next==='offline')visit(true)}}/>}
       {opened&&<div hidden={!packing}>{offline}</div>}
+      {offline&&!packing&&<Space wrap style={{marginBottom:8}}>
+        <Button size="small" disabled={syncing} onClick={()=>void scheme(true)}>保存导出方案</Button>
+        <Button size="small" disabled={syncing} onClick={()=>void scheme(false)}>载入导出方案</Button>
+        <span className="hint">含封面、排版、附页与发布文案</span>
+      </Space>}
       <div className="story-export" hidden={packing}>
         <div className="export-preview">
           <div className="sheet-preview">
@@ -158,7 +186,8 @@ function ExportModal({book,disabled,initial,close,offline}:{book:Book;disabled:b
               {print&&guides&&info&&!!f.bleed&&<div className="trim-guide" style={{inset:bleedY+'% '+bleedX+'%'}}/>}
               {sheet?.spread&&info&&guides&&<div className="fold-guide"/>}
             </div>
-            {!info&&<span className="hint">{problem?'请检查成品设置':error?'无法预览':'正在排版…'}</span>}
+            {!info&&(problem||error?<Typography.Text type="secondary">{problem?'请检查成品设置':'无法预览'}</Typography.Text>:
+              <Space role="status"><Spin size="small"/>正在排版…</Space>)}
           </div>
           <div className="row group-actions">
             <Button disabled={!current||busy} onClick={()=>move(current-1)}>上一张</Button>
@@ -204,7 +233,8 @@ function ExportModal({book,disabled,initial,close,offline}:{book:Book;disabled:b
           </Field>
           {video&&(encoding?<Field label="无声视频" hint={duration?'每张停留 '+duration+' 秒，共 '+duration*cards.length+' 秒，可在剪映中配音。':'仅打包图片、正文和发布文案。'}>
             <Segmented aria-label="视频时长" value={duration} onChange={time} options={[{label:'仅图片',value:0},...[3,5,8].map(value=>({value,label:value+' 秒 / 张'}))]}/>
-          </Field>:<p className="hint">{encoding===undefined?'正在检查本机视频编码支持…':'浏览器无法编码 MP4，仍可导出逐页图片和文案。'}</p>)}
+          </Field>:encoding===undefined?<Space role="status"><Spin size="small"/>正在检查本机视频编码支持…</Space>:
+            <Alert showIcon type="warning" title="浏览器无法编码 MP4，仍可导出逐页图片和文案。"/>)}
           <Field label="图文排版" hint={art?'导出无字成品，不加封面。':(mode==='book'?'本书为「'+layouts[book.layout]+'」。':'')+'调整只用于本次导出。'}>
             <Segmented<Layout> block aria-label="导出排版" value={mode}
               options={(Object.keys(styles) as Layout[]).map(value=>({value,label:styles[value]}))}

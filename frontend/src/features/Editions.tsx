@@ -1,5 +1,5 @@
 import {useEffect,useState,type ReactNode} from 'react'
-import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space,type MenuProps} from 'antd'
+import {Alert,App,Button,ConfigProvider,Dropdown,Input,Modal,Select,Space,Spin,type MenuProps} from 'antd'
 import {DeleteOutlined,MoreOutlined,ReloadOutlined,SkinOutlined,CopyOutlined,PictureOutlined} from '@ant-design/icons'
 import {api,isOnline,reason,type Detail,type Home} from '../api'
 import {Field,TextControls,StyleSelect} from '../shared/Controls'
@@ -67,7 +67,7 @@ export function Editions({controls,extra,detail,data,busy,useScenes,canRedraw,re
     if(!await modal.confirm({
       title:all?'删除《'+book.title+'》的全部 '+ids.length+' 个版本？':'删除《'+book.title+'》的「'+name+'」版？',
       content:(isOnline()?'将永久删除绘本及其专属文件，无法恢复。':'绘本文件将移入系统废纸篓，应用内无法恢复。')+(!all&&multiple?'其他画风不受影响。':''),
-      okText:isOnline()?'永久删除':'移入废纸篓',autoFocusButton:'cancel',okButtonProps:{danger:true},cancelText:'取消'
+      okText:isOnline()?'永久删除':'移入废纸篓',focusable:{autoFocusButton:'cancel'},okButtonProps:{danger:true},cancelText:'取消'
     }))return
     setWorking(true)
     try{
@@ -177,7 +177,7 @@ export function Editions({controls,extra,detail,data,busy,useScenes,canRedraw,re
           {canDraw&&useScenes&&'将自动参考本次绘制中同一视角的插画。'}
           <UsageInfo>{fresh?'把书名、逐页正文和画面要求发送给所选文本服务。旧角色表、旧提示词和图片不会发送。':'将原文、角色设定与旧提示词发送到所选文本服务，为新画风重写提示词。'}</UsageInfo>
         </div>
-        {working&&<p role="status">正在提交…</p>}
+        {working&&<Space role="status"><Spin size="small"/>正在提交…</Space>}
         {error&&<Alert type="error" showIcon title={error}/>}
       </ConfigProvider>
     </Modal>}

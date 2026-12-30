@@ -45,7 +45,7 @@ export function CondenseStory({text,images,target,close,apply}:Props){
         onChange={e=>setResult(e.target.value||' ')}/>
       <p className="hint">精简版 {wordCount(result)} 字。{!valid?'请保留足够的分镜片段，正文应比原文短。':
         '本地试排最多一幅 '+stats.max+' 字。'+(stats.over?'仍有 '+stats.over+' 幅偏密，可以继续编辑。':'')}</p>
-      <p className="hint">采用后需要重新分镜。提交前可以恢复原文。</p>
+      <Alert type="info" showIcon title="采用后需要重新分镜。提交前可以恢复原文。"/>
     </>}
   </Modal>
 }

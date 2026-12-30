@@ -1,5 +1,5 @@
 import {useContext,useState} from 'react'
-import {Alert,App,Tabs,Select,Button,Card,Collapse,ConfigProvider,Radio,Empty,Input,InputNumber,Modal,Switch,Popconfirm,Space,Tag} from 'antd'
+import {Alert,App,Tabs,Select,Button,Card,Collapse,ConfigProvider,Radio,Empty,Input,InputNumber,Modal,Switch,Popconfirm,Space,Tag,Tooltip} from 'antd'
 import {CheckCircleFilled,DeleteOutlined,EditOutlined,ExperimentOutlined,FileTextOutlined,PictureOutlined,PlusOutlined} from '@ant-design/icons'
 import {api,reason,type Service,type Home,type TextTrial} from '../../api'
 import {ThemeColor,colors} from '../../app/theme'
@@ -76,7 +76,7 @@ function Editor({data,service,close,refresh,kind}:Props&{kind:'text'|'image';ser
       <Field label="分组名称（选填）"><Input aria-label="分组名称" value={name} placeholder="留空使用站点域名" maxLength={36} onChange={e=>setName(e.target.value)}/></Field>
       <Field label="中转地址" hint="填写 API 基础地址，只填域名会补上 /v1。">
         <Input aria-label="中转地址" value={base} autoComplete="off" placeholder="https://example.com/v1" onChange={e=>{setBase(e.target.value);setCandidates([]);setLevels(undefined)}}/></Field>
-      <Field label="API Key" hint={changed?<span className="error">地址已改变，请清空后重新填写对应的 Key。</span>:undefined}>
+      <Field label="API Key" hint={changed?<Alert type="warning" showIcon title="地址已改变，请清空后重新填写对应的 Key。"/>:undefined}>
         <Input.Password aria-label="API Key" value={key} autoComplete="new-password" placeholder={reuse?'已保存，留空沿用':'请输入该站点的 Key'}
           onChange={e=>{const value=e.target.value;setKey(value);if(!value)setKeyBase('');else if(!keyBase)setKeyBase(baseAddress(base))}}/>
       </Field>
@@ -163,10 +163,10 @@ function ServiceCard({data,service:p,edit,refresh}:Props&{service:Service;edit:(
   }
   const text=p.kind==='text'
   return <Card className="book-card service" hoverable cover={
-    <button type="button" className="service-cover" aria-label={'编辑服务分组 '+p.name} disabled={testing||pending} onClick={edit}>
+    <Button type="text" className="service-cover" aria-label={'编辑服务分组 '+p.name} disabled={testing||pending} onClick={edit}>
       {text?<FileTextOutlined/>:<PictureOutlined/>}
-      <b title={p.model}>{p.model||'未选择模型'}</b>
-    </button>}>
+      <Tooltip title={p.model}><b>{p.model||'未选择模型'}</b></Tooltip>
+    </Button>}>
     <div className="row"><h3>{p.name}</h3>
       {p.current?<Tag icon={<CheckCircleFilled/>} color="processing">默认</Tag>:
         <Button type="link" size="small" disabled={disabled||pending} onClick={()=>change('default')}>设为默认</Button>}

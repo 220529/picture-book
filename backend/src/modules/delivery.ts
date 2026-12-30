@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Query } from '../adapters/db.js'
 import { audit,current,found,id,revision,type Actor } from './common.js'
@@ -14,9 +13,8 @@ export async function requestExport(q:Query,a:Actor,input:unknown) {
     AND expires_at>now() AND format=$3 LIMIT 1`,work.id,b.revision,b.format)
   if(old)return {id:old.id}
   await checkQueue(q,a.library,1)
-  const key=randomUUID()
-  await q.exec(`INSERT INTO exports(id,library_id,actor_id,work_id,title,revision,state,format)
-    VALUES($1,$2,$3,$4,$5,$6,'queued',$7)`,key,a.library,a.user,work.id,work.title,b.revision,b.format)
+  const key=await q.insertId(`INSERT INTO exports(library_id,actor_id,work_id,title,revision,state,format)
+    VALUES($1,$2,$3,$4,$5,'queued',$6) RETURNING id`,a.library,a.user,work.id,work.title,b.revision,b.format)
   await q.exec(`INSERT INTO export_pages(work_id,export_id,num,body,reading_id)
     SELECT work_id,$1,num,body,reading_id FROM pages WHERE work_id=$2`,key,work.id)
   await audit(q,a,'export.request',key)

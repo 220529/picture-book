@@ -4,16 +4,36 @@ import {SessionService} from './session.service.js'
 import {FileStore,imageLimit} from '../adapters/storage.js'
 import * as generation from '../modules/generation.js'
 import * as works from '../modules/works.js'
+import * as versions from '../modules/versions.js'
+import * as sync from '../modules/sync.js'
 import * as library from '../modules/library.js'
 
 @Controller('api')
 export class BooksController {
   constructor(private readonly session:SessionService, private readonly files:FileStore) {}
 
+  @Get('sync/drafts/:scope')
+  draft(@Req() r:Request,@Param('scope') scope:string){return this.session.run(r,(q,a)=>sync.draft(q,a,scope))}
+  @Put('sync/drafts/:scope')
+  saveDraft(@Req() r:Request,@Param('scope') scope:string){return this.session.run(r,(q,a)=>sync.draft(q,a,scope,r.body),scope==='new')}
+  @Put('sync/defaults')
+  defaults(@Req() r:Request){return this.session.run(r,(q,a)=>sync.defaults(q,a,r.body),true)}
+  @Put('works/:id/formats')
+  formats(@Req() r:Request,@Param('id') key:string){return this.session.run(r,(q,a)=>sync.formats(q,a,key,r.body))}
+  @Get('works/:id/history')
+  history(@Req() r:Request,@Param('id') key:string){return this.session.run(r,(q,a)=>versions.history(q,a,key))}
+  @Post('works/:id/restore') @HttpCode(200)
+  restore(@Req() r:Request,@Param('id') key:string){return this.session.run(r,(q,a)=>versions.restore(q,a,key,r.body))}
+  @Get('works/:id/history/:asset')
+  async previous(@Req() r:Request,@Param('id') key:string,@Param('asset') asset:string){
+    const row=await this.session.run(r,(q,a)=>versions.historicalImage(q,a,key,asset))
+    return new StreamableFile(await this.files.getStream(row.id,row.checksum,imageLimit),{type:'image/png',length:row.bytes})
+  }
+
   @Get('preferences/:scope')
   prefs(@Req() r:Request,@Param('scope') scope:string){return this.session.run(r,(q,a)=>library.preferences(q,a,scope))}
   @Put('preferences/:scope')
-  updatePrefs(@Req() r:Request,@Param('scope') scope:string){return this.session.run(r,(q,a)=>library.preferences(q,a,scope,r.body))}
+  updatePrefs(@Req() r:Request,@Param('scope') scope:string){return this.session.run(r,(q,a)=>library.preferences(q,a,scope,r.body),true)}
   @Put('works/:id/page')
   page(@Req() r:Request,@Param('id') key:string){return this.session.run(r,(q,a)=>library.edit(q,a,key,r.body))}
   @Put('works/:id/reference')
@@ -31,7 +51,7 @@ export class BooksController {
   @Get('admin/works')
   all(@Req() r:Request) {return this.session.run(r,(q,a)=>works.list(q,a,true))}
   @Post('works')
-  create(@Req() r:Request) {return this.session.run(r,(q,a)=>works.save(q,a,r.body,undefined,r.headers['x-book-operation']))}
+  create(@Req() r:Request) {return this.session.run(r,(q,a)=>works.save(q,a,r.body,undefined,r.headers['x-book-operation']),true)}
   @Get('works/:id')
   detail(@Req() r:Request,@Param('id') key:string) {
     return this.session.run(r,async(q,a)=>{

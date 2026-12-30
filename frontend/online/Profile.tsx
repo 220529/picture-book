@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Alert,Button,ConfigProvider,Drawer} from 'antd'
+import {Alert,Button,ConfigProvider,Drawer,Tooltip} from 'antd'
 import {LogoutOutlined,RightOutlined,UserOutlined} from '@ant-design/icons'
 import {Account} from './Account'
 import {request,type Actor,type Run} from './api'
@@ -18,18 +18,18 @@ export function Profile({actor,clear,preview}:Props){
     try{await task()}catch(e){setNotice((e as Error).message)}finally{setBusy(false)}
   }
   return <>
-    <Button className="profile-trigger" type="text" aria-label={'我的账号，'+actor.login} aria-haspopup="dialog"
-      title={'我的账号 · '+actor.login} onClick={()=>{setNotice('');show(true)}}>
+    <Tooltip title={'我的账号 · '+actor.login}><Button className="profile-trigger" type="text" aria-label={'我的账号，'+actor.login} aria-haspopup="dialog"
+      onClick={()=>{setNotice('');show(true)}}>
       <span className="profile-avatar"><UserOutlined/></span>
       <span className="profile-caption"><b>{actor.login}</b><span>{preview?'体验账号':role}</span></span>
       <RightOutlined className="profile-arrow"/>
-    </Button>
+    </Button></Tooltip>
     <Drawer title="我的账号" className="profile-drawer" open={open} onClose={()=>show(false)} destroyOnHidden size={420}>
       <div className="profile-summary">
         <span className="profile-avatar"><UserOutlined/></span>
         <div><h2>{actor.login}</h2><p className="hint">已登录 · {role}{preview&&' · 本机体验'}</p></div>
       </div>
-      {preview&&<p className="hint">关闭体验窗口后，临时书库会清空。</p>}
+      {preview&&<Alert type="warning" showIcon title="关闭体验窗口后，临时书库会清空。"/>}
       <ConfigProvider componentDisabled={busy}>
         <div className="online-account">
           {notice&&<Alert type="error" title={notice}/>}

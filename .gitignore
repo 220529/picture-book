@@ -21,6 +21,7 @@ node_modules/
 /.pnpm-store/
 /frontend/dist/
 /backend/dist/
+/backend/.dev/
 /backend/.runtime/
 /online/dist/
 /online/.runtime/

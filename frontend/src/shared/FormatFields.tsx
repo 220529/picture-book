@@ -1,4 +1,4 @@
-import {Button,InputNumber,Segmented,Select,Space,Typography} from 'antd'
+import {Button,InputNumber,Segmented,Select,Space,Typography,Tooltip} from 'antd'
 import {SwapOutlined} from '@ant-design/icons'
 import {capabilities,formatError,outputPixels,type BookFormat} from '../../../shared/bookFormat'
 
@@ -25,8 +25,8 @@ export function FormatFields({value:f,onChange}:{value:BookFormat;onChange:(f:Bo
         options={presets.map(([w,h,name],value)=>({value,label:name+' · '+w+' × '+h}))}
         onChange={i=>{const [width,height]=presets[Number(i)];onChange({...f,width,height})}}/>
       {dimension('宽','width')}
-      <Button aria-label="互换宽高" title="切换横竖版" icon={<SwapOutlined/>}
-        onClick={()=>onChange({...f,width:f.height,height:f.width})}/>
+      <Tooltip title="切换横竖版"><Button aria-label="互换宽高" icon={<SwapOutlined/>}
+        onClick={()=>onChange({...f,width:f.height,height:f.width})}/></Tooltip>
       {dimension('高','height')}
       {print&&<label>每边出血 <InputNumber aria-label="每边出血" precision={1} step={.5} value={f.bleed}
         suffix="mm" style={{width:94}} onChange={v=>onChange({...f,bleed:v??0})}/></label>}

@@ -8,6 +8,7 @@ import {mode,canSubmit} from '../modules/release.js'
 import {requireThat,type Actor} from '../modules/common.js'
 import {catalog} from '../modules/models.js'
 import * as works from '../modules/works.js'
+import {localModelSelfUse} from '../modules/model-mode.js'
 
 @Controller('api')
 export class AccountController {
@@ -39,6 +40,8 @@ export class AccountController {
   private async profile(q:Query,a:Actor,r:Request){
     const models=await catalog(q,a)
     return {mode:await mode(q),id:a.user,library:a.library,login:a.login,role:a.role,managesModels:a.superuser,
+      localSelfUse:localModelSelfUse(a.superuser),
+      preferences:(await q.one('SELECT creation FROM memberships WHERE library_id=$1 AND user_id=$2',a.library,a.user))?.creation,
       session:a.session,models,csrf:csrf(value(r)),enabled:(await q.one('SELECT enabled FROM model_settings'))?.enabled}
   }
   @Get('me')

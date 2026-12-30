@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {Button,InputNumber,Modal,Segmented,Space,Tooltip,Typography} from 'antd'
+import {Alert,Button,InputNumber,Modal,Segmented,Space,Tooltip,Typography} from 'antd'
 import {BookOutlined,CompressOutlined,FullscreenOutlined,MinusOutlined,PlusOutlined} from '@ant-design/icons'
 import type {ChatMessage} from '../api'
 import {storyModes} from '../../../shared/storyMode'
@@ -54,7 +54,7 @@ function CompressStory({story,audience,age,close,submit}:Pick<Props,'story'|'aud
       <Button size="small" type="link" onClick={()=>setTarget(suggested)}>按年龄推荐</Button>
       <Button size="small" type="link" onClick={()=>setTarget(Math.floor(words/2))}>减半</Button>
     </Space>
-    {!valid&&<p role="alert" className="error">目标字数要比当前故事短，至少 1 字。</p>}
+    {!valid&&<Alert showIcon type="error" title="目标字数要比当前故事短，至少 1 字。"/>}
     <p className="hint">AI 会精简重复描写，保留主线和结局。字数仅供参考，原稿和来源会保留。</p>
   </Modal>
 }

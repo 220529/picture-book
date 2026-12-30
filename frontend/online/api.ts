@@ -1,7 +1,13 @@
-export type Profile={code:string;preferred:boolean;version:string;remote:boolean;fen:number;kind:'text'|'image';enabled:boolean}
+export type Profile={code:string;label?:string;options?:{effort?:string;quality?:string};preferred:boolean;version:string;remote:boolean;fen:number;kind:'text'|'image';enabled:boolean}
 export type Actor={
-  mode:'readonly'|'paused'|'active';models:Profile[];session:string;
-  id:string;login:string;role:'admin'|'creator';managesModels:boolean;enabled:boolean;csrf:string
+  mode:'readonly'|'paused'|'active';models:Profile[];session:string;library:string;preferences:Record<string,unknown>;
+  id:string;login:string;role:'admin'|'creator';managesModels:boolean;enabled:boolean;csrf:string;localSelfUse?:boolean
+}
+export function modelLabel(actor:Actor,code:string,version?:string){
+  const name=actor.models.find(m=>m.code===code)?.label
+  if(name)return name
+  if(code.startsWith('relay-'))return version??'已停用的中转模型'
+  return version?code+' / '+version:code
 }
 export type Frame='landscape'|'portrait'|'square'
 export type DraftPage={body:string;prompt:string;scene:string;from:number|null}
@@ -28,9 +34,9 @@ export type Book=Pick<Summary,'id'|'title'|'editable'|'confirmed'|'sample'|'revi
   image_model?:string|null;story?:string|null;characters?:string;style:string;frame:Frame;pages:Page[];job?:Job;position?:number
 }
 export type Usage={day:string;budget:number;rows:{
-  kind:'image'|'text';quota:number;reserved:number;settled:number;released:number;review:number;charged:number;held:number
+  kind:'image'|'text';quota:number;reserved:number;settled:number;released:number;review:number;charged:number;held:number;budgeted:number;unknown:number;tokens:number|null
 }[]}
-export type Bill={attempt_id:string;usage_day:string;kind:string;model:string;model_version:string;estimate_fen:number;actual_fen:number|null;state:string}
+export type Bill={attempt_id:string;usage_day:string;kind:string;model:string;model_version:string;estimate_fen:number;actual_fen:number|null;total_tokens:number|null;state:string}
 export type Queue={
   queued:number;sending:number;exports:number;retrying:number;limit:number;reviews:number
   uploading:number;waiting_seconds:number;upload_seconds:number;free_bytes:number|null

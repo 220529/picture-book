@@ -92,11 +92,11 @@ export function TextControls({data,value,onChange}:{data:Home;value:TextChoice;o
         const g=groups.find(s=>s.id===id)!
         onChange({textProvider:id,textModel:g.model,effort:g.reasoningEffort??''})
       }}/></Field>
-    <Field label="文本模型" action={<Fetch load={refresh}/>}>
+    {!isOnline()&&<><Field label="文本模型" action={<Fetch load={refresh}/>}>
       <ModelName label="文本模型" candidates={[group?.model??'',...(catalog?.models??[])]} value={value.textModel}
         onChange={textModel=>onChange({...value,textModel,effort:textModel===group?.model?group.reasoningEffort??'':''})}/>
     </Field>
-    <Effort protocol={group?.protocol} levels={catalog?.levels?.[value.textModel]} value={value.effort} onChange={effort=>onChange({...value,effort})}/>
+    <Effort protocol={group?.protocol} levels={catalog?.levels?.[value.textModel]} value={value.effort} onChange={effort=>onChange({...value,effort})}/></>}
   </div>
 }
 export function DrawingControls({data,value,onChange,count}:{data:Home;value:Drawing;onChange:(d:Drawing)=>void;count?:number}){
@@ -114,8 +114,8 @@ export function DrawingControls({data,value,onChange,count}:{data:Home;value:Dra
           options={data.imageProviders.map(g=>({value:g.id,label:g.name+(g.issue||g.needsKey?' · 需完善':'')}))}
           onChange={id=>onChange({...value,provider:id,model:data.imageProviders.find(g=>g.id===id)?.model||'',quality:'auto'})}/>
       </Field>
-      <ModelSelect key={value.provider} value={value.model} onChange={model=>onChange({...value,model})}
-        group={group} source={()=>({id:group?.id})}/>
+      {!isOnline()&&<ModelSelect key={value.provider} value={value.model} onChange={model=>onChange({...value,model})}
+        group={group} source={()=>({id:group?.id})}/>}
     </div>
     <div className="draw-options">
       <div className="pair">

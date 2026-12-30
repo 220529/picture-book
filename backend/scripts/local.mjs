@@ -5,8 +5,8 @@ import { once } from 'node:events'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const action = process.argv[2]
-const testing = ['test','browser','capacity','rehearsal','mobile','preview'].includes(action)
-if (!testing && !['up','stop','migrate','api','worker','bootstrap','backup','restore','scheduled','dev'].includes(action)) {
+const testing = ['test','browser','capacity','rehearsal','mobile','preview','dev-check'].includes(action)
+if (!testing && !['up','stop','migrate','api','worker','bootstrap','backup','restore','scheduled','dev','watch'].includes(action)) {
   throw Error('未知的开发命令')
 }
 const name = testing ? 'picture-book-test-'+randomUUID() : 'picture-book-dev-db'
@@ -82,6 +82,7 @@ async function main() {
     if(action!=='test')return child(['test/'+action+'.mjs'])
     return child(['--test','--test-concurrency=1','test/contracts.test.mjs','test/relay.test.mjs','test/objects.test.mjs','test/oss-sdk.test.mjs','test/online.test.mjs'])
   }
+  if(action==='watch')return child(['scripts/watch.mjs'])
   await child(['dist/cli.js','migrate'])
   if (stopping || action==='migrate') return
   if (['bootstrap','backup','restore','scheduled'].includes(action)) return child(['dist/cli.js',action])
